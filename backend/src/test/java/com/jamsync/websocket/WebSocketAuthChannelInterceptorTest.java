@@ -5,7 +5,9 @@ import com.jamsync.auth.security.JamSyncUserPrincipal;
 import com.jamsync.auth.security.JwtTokenProvider;
 import com.jamsync.common.exception.ForbiddenException;
 import com.jamsync.common.exception.UnauthorizedException;
+import com.jamsync.observability.JamSyncMetrics;
 import com.jamsync.participant.entity.ConnectionStatus;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import com.jamsync.participant.entity.ParticipantRole;
 import com.jamsync.participant.entity.RoomParticipant;
 import com.jamsync.participant.repository.RoomParticipantRepository;
@@ -202,6 +204,27 @@ class WebSocketAuthChannelInterceptorTest {
         endedSend.setDestination("/app/rooms/JAM-PUB001/vibe");
         assertThrows(ForbiddenException.class,
                 () -> interceptor.preSend(MessageBuilder.createMessage(new byte[0], endedSend.getMessageHeaders()), channel));
+    }
+
+    @Test
+    void recordsBoundedMetricsOnWebSocketAuthFailures() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        JamSyncMetrics metrics = new JamSyncMetrics(registry);
+        WebSocketAuthChannelInterceptor meteredInterceptor = new WebSocketAuthChannelInterceptor(
+                jwtTokenProvider, roomRepository, participantRepository, metrics);
+
+        StompHeaderAccessor missingConnect = StompHeaderAccessor.create(StompCommand.CONNECT);
+        assertThrows(UnauthorizedException.class,
+                () -> meteredInterceptor.preSend(MessageBuilder.createMessage(new byte[0], missingConnect.getMessageHeaders()), channel));
+
+        StompHeaderAccessor badSubscribe = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        badSubscribe.setUser(authForUser(UUID.randomUUID(), "outsider", UserRole.LISTENER));
+        badSubscribe.setDestination("/topic/rooms/*");
+        assertThrows(ForbiddenException.class,
+                () -> meteredInterceptor.preSend(MessageBuilder.createMessage(new byte[0], badSubscribe.getMessageHeaders()), channel));
+
+        assertEquals(1.0, registry.counter("jamsync.websocket.auth.failures", "command", "CONNECT", "reason", "missing_token").count());
+        assertEquals(1.0, registry.counter("jamsync.websocket.auth.failures", "command", "SUBSCRIBE", "reason", "forbidden").count());
     }
 
     private UsernamePasswordAuthenticationToken authForUser(UUID userId, String username, UserRole role) {

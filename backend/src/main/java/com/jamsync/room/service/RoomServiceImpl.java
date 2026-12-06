@@ -6,6 +6,8 @@ import com.jamsync.common.exception.ForbiddenException;
 import com.jamsync.common.exception.InvalidRoomStateException;
 import com.jamsync.common.exception.ResourceNotFoundException;
 import com.jamsync.infrastructure.redis.RoomPresenceStore;
+import com.jamsync.observability.JamSyncMetrics;
+import com.jamsync.observability.ObservabilityContext;
 import com.jamsync.participant.entity.ConnectionStatus;
 import com.jamsync.participant.entity.ParticipantRole;
 import com.jamsync.participant.entity.RoomParticipant;
@@ -31,6 +33,7 @@ import com.jamsync.websocket.handler.RoomEventPublisher;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -60,6 +63,12 @@ public class RoomServiceImpl implements RoomService {
     private final RoomMapper roomMapper;
     private final RoomPresenceStore presenceStore;
     private final RoomEventPublisher eventPublisher;
+    private JamSyncMetrics metrics;
+
+    @Autowired(required = false)
+    public void setMetrics(JamSyncMetrics metrics) {
+        this.metrics = metrics;
+    }
 
     @Value("${jamsync.room.frontend-base-url:http://localhost:3000}")
     private String frontendBaseUrl;
@@ -97,6 +106,10 @@ public class RoomServiceImpl implements RoomService {
 
         RoomParticipant savedParticipant = participantRepository.save(hostParticipant);
         presenceStore.markParticipantOnline(savedRoom.getId(), savedParticipant.getId(), savedParticipant.getDisplayName());
+        ObservabilityContext.setRoomCode(savedRoom.getRoomCode());
+        if (metrics != null) {
+            metrics.recordRoomCreated(savedRoom.getVisibility());
+        }
         log.info("Created listening room roomCode={} visibility={} maxParticipants={} hostId={}",
                 savedRoom.getRoomCode(), savedRoom.getVisibility(), savedRoom.getMaxParticipants(), host.getId());
 
@@ -185,9 +198,18 @@ public class RoomServiceImpl implements RoomService {
         stateMachine.transition(room, RoomStatus.ENDED);
         ListeningRoom saved = roomRepository.save(room);
 
+        boolean wasBroadcasting = presenceStore.getBroadcastState(saved.getId())
+                .map(RoomPresenceStore.BroadcastState::broadcasting)
+                .orElse(false);
         participantRepository.markAllLeftByRoomId(saved.getId(), Instant.now(), ConnectionStatus.LEFT);
         presenceStore.clearRoomPresence(saved.getId());
         presenceStore.clearBroadcastState(saved.getId());
+        if (metrics != null) {
+            metrics.recordRoomEnded("host_ended");
+            if (wasBroadcasting) {
+                metrics.recordBroadcastStop("auto_stop");
+            }
+        }
         log.info("Room lifecycle transition {}->ENDED roomCode={} actor={}",
                 previousStatus, saved.getRoomCode(), principal.username());
 

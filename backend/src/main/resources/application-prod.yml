@@ -6,6 +6,7 @@ spring:
     password: ${SPRING_DATASOURCE_PASSWORD:${PGPASSWORD}}
     driver-class-name: org.postgresql.Driver
     hikari:
+      pool-name: jamsync-hikari
       maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
       minimum-idle: ${DB_POOL_MIN_IDLE:2}
       connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:5000}
@@ -49,3 +50,13 @@ jamsync:
     turn-credential: ${JAMSYNC_TURN_PASSWORD:}
   room:
     frontend-base-url: ${FRONTEND_BASE_URL}
+
+management:
+  metrics:
+    tags:
+      environment: prod
+
+logging:
+  structured:
+    format:
+      console: com.jamsync.observability.JamSyncStructuredLogFormatter

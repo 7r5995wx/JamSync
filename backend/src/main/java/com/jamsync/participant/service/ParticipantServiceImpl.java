@@ -10,6 +10,8 @@ import com.jamsync.common.exception.ForbiddenException;
 import com.jamsync.common.exception.InvalidRoomStateException;
 import com.jamsync.common.exception.ResourceNotFoundException;
 import com.jamsync.infrastructure.redis.RoomPresenceStore;
+import com.jamsync.observability.JamSyncMetrics;
+import com.jamsync.observability.ObservabilityContext;
 import com.jamsync.participant.dto.JoinRoomRequest;
 import com.jamsync.participant.dto.JoinRoomResponse;
 import com.jamsync.participant.dto.ParticipantResponse;
@@ -34,6 +36,7 @@ import com.jamsync.websocket.handler.RoomEventPublisher;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -57,13 +60,21 @@ public class ParticipantServiceImpl implements ParticipantService {
     private final RoomMapper roomMapper;
     private final RoomPresenceStore presenceStore;
     private final RoomEventPublisher eventPublisher;
+    private JamSyncMetrics metrics;
+
+    @Autowired(required = false)
+    public void setMetrics(JamSyncMetrics metrics) {
+        this.metrics = metrics;
+    }
 
     @Override
     @Transactional
     public JoinRoomResponse joinRoom(JoinRoomRequest request, JamSyncUserPrincipal principal) {
         boolean joinedViaInvitation = request.invitationToken() != null && !request.invitationToken().isBlank();
         ListeningRoom room = resolveTargetRoomForUpdate(request);
+        ObservabilityContext.setRoomCode(room.getRoomCode());
         if (room.getStatus() == RoomStatus.ENDED) {
+            recordJoinFailure("ended");
             throw new InvalidRoomStateException("This listening party has already ended");
         }
 
@@ -74,6 +85,7 @@ public class ParticipantServiceImpl implements ParticipantService {
         if (room.getVisibility() == RoomVisibility.PRIVATE && !joinedViaInvitation) {
             boolean isHostOrAdmin = RoomAccessPolicy.isRoomHost(room, principal) || RoomAccessPolicy.isAdmin(principal);
             if (!isHostOrAdmin && existingActive.isEmpty()) {
+                recordJoinFailure("private_forbidden");
                 log.warn("Blocked unauthorized private room join by roomCode roomCode={} authenticated={}",
                         room.getRoomCode(), principal != null);
                 throw new ForbiddenException("This room is private. A valid invitation link is required to join.");
@@ -120,17 +132,20 @@ public class ParticipantServiceImpl implements ParticipantService {
                 ? participantRepository.existsByRoomIdAndUserIdAndConnectionStatus(room.getId(), userId, ConnectionStatus.KICKED)
                 : participantRepository.existsByRoomIdAndGuestSessionIdAndConnectionStatus(room.getId(), guestSessionId, ConnectionStatus.KICKED);
         if (wasKicked) {
+            recordJoinFailure("kicked");
             log.warn("Blocked kicked participant from rejoining roomCode={} guest={}", room.getRoomCode(), userId == null);
             throw new ForbiddenException("You have been removed from this listening room");
         }
 
         if (room.isLocked() && (userId == null || !room.getHostId().equals(userId))) {
+            recordJoinFailure("locked");
             log.info("Blocked join to locked roomCode={}", room.getRoomCode());
             throw new ForbiddenException("This room is currently locked by the host");
         }
 
         long activeCount = participantRepository.countByRoomIdAndLeftAtIsNull(room.getId());
         if (activeCount >= room.getMaxParticipants()) {
+            recordJoinFailure("full");
             log.info("Blocked join to full roomCode={} activeCount={} max={}",
                     room.getRoomCode(), activeCount, room.getMaxParticipants());
             throw new ConflictException("ROOM_FULL", "This listening room has reached its maximum participant limit");
@@ -182,6 +197,7 @@ public class ParticipantServiceImpl implements ParticipantService {
                 .filter(state -> state.broadcasting() && participant.getId().equals(state.broadcasterParticipantId()))
                 .ifPresent(state -> {
                     presenceStore.clearBroadcastState(room.getId());
+                    recordAutoStopBroadcast();
                     log.info("Cleared active broadcast on participant leave roomCode={} participantId={}",
                             room.getRoomCode(), participant.getId());
                     eventPublisher.publish(room.getRoomCode(), RoomEventType.BROADCAST_STOPPED, participant.getDisplayName(), Map.of(
@@ -240,6 +256,7 @@ public class ParticipantServiceImpl implements ParticipantService {
                 .filter(state -> state.broadcasting() && target.getId().equals(state.broadcasterParticipantId()))
                 .ifPresent(state -> {
                     presenceStore.clearBroadcastState(room.getId());
+                    recordAutoStopBroadcast();
                     eventPublisher.publish(room.getRoomCode(), RoomEventType.BROADCAST_STOPPED, principal.username(), Map.of(
                             "broadcasting", false,
                             "broadcasterParticipantId", target.getId().toString(),
@@ -294,6 +311,7 @@ public class ParticipantServiceImpl implements ParticipantService {
                     .filter(state -> state.broadcasting() && saved.getId().equals(state.broadcasterParticipantId()))
                     .ifPresent(state -> {
                         presenceStore.clearBroadcastState(room.getId());
+                        recordAutoStopBroadcast();
                         log.info("Cleared active broadcast on co-host demotion roomCode={} participantId={}",
                                 room.getRoomCode(), saved.getId());
                         eventPublisher.publish(room.getRoomCode(), RoomEventType.BROADCAST_STOPPED, principal.username(), Map.of(
@@ -347,6 +365,7 @@ public class ParticipantServiceImpl implements ParticipantService {
                     .filter(state -> state.broadcasting() && saved.getId().equals(state.broadcasterParticipantId()))
                     .ifPresent(state -> {
                         presenceStore.clearBroadcastState(room.getId());
+                        recordAutoStopBroadcast();
                         log.info("Cleared active broadcast on broadcaster disconnect roomCode={} participantId={}",
                                 room.getRoomCode(), saved.getId());
                         eventPublisher.publish(room.getRoomCode(), RoomEventType.BROADCAST_STOPPED, saved.getDisplayName(), Map.of(
@@ -375,14 +394,22 @@ public class ParticipantServiceImpl implements ParticipantService {
     private ListeningRoom resolveTargetRoomForUpdate(JoinRoomRequest request) {
         if (request.invitationToken() != null && !request.invitationToken().isBlank()) {
             RoomInvitation invitation = invitationRepository.findByInvitationToken(request.invitationToken().trim())
-                    .orElseThrow(() -> new ResourceNotFoundException("Invalid invitation link"));
+                    .orElseThrow(() -> {
+                        recordJoinFailure("invalid_invitation");
+                        return new ResourceNotFoundException("Invalid invitation link");
+                    });
             if (invitation.getExpiresAt().isBefore(Instant.now())) {
+                recordJoinFailure("invalid_invitation");
                 throw new BadRequestException("INVITATION_EXPIRED", "This invitation link has expired");
             }
             ListeningRoom invitedRoom = roomRepository.findByIdForUpdate(invitation.getRoomId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Listening room not found"));
+                    .orElseThrow(() -> {
+                        recordJoinFailure("not_found");
+                        return new ResourceNotFoundException("Listening room not found");
+                    });
             if (request.roomCode() != null && !request.roomCode().isBlank()
                     && !invitedRoom.getRoomCode().equalsIgnoreCase(request.roomCode().trim())) {
+                recordJoinFailure("invalid_invitation");
                 throw new BadRequestException("INVITATION_ROOM_MISMATCH", "Invitation link does not match the specified room");
             }
             return invitedRoom;
@@ -390,10 +417,26 @@ public class ParticipantServiceImpl implements ParticipantService {
 
         if (request.roomCode() != null && !request.roomCode().isBlank()) {
             return roomRepository.findByRoomCodeForUpdate(request.roomCode().trim())
-                    .orElseThrow(() -> new ResourceNotFoundException("Listening room not found: " + request.roomCode()));
+                    .orElseThrow(() -> {
+                        recordJoinFailure("not_found");
+                        return new ResourceNotFoundException("Listening room not found: " + request.roomCode());
+                    });
         }
 
+        recordJoinFailure("other");
         throw new BadRequestException("ROOM_IDENTIFIER_REQUIRED", "Provide either a roomCode or an invitationToken");
+    }
+
+    private void recordJoinFailure(String reason) {
+        if (metrics != null) {
+            metrics.recordRoomJoinFailure(reason);
+        }
+    }
+
+    private void recordAutoStopBroadcast() {
+        if (metrics != null) {
+            metrics.recordBroadcastStop("auto_stop");
+        }
     }
 
     private Optional<RoomParticipant> findActiveParticipant(UUID roomId, JamSyncUserPrincipal principal) {

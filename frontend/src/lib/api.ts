@@ -28,12 +28,31 @@ export interface ApiEnvelope<T> {
 export class ApiClientError extends Error {
   status: number;
   errorCode: string;
+  correlationId?: string;
 
-  constructor(status: number, errorCode: string, message: string) {
+  constructor(status: number, errorCode: string, message: string, correlationId?: string) {
     super(message);
     this.status = status;
     this.errorCode = errorCode;
+    this.correlationId = correlationId;
   }
+}
+
+export function formatClientError(err: unknown, fallback: string): string {
+  if (err instanceof ApiClientError) {
+    return err.correlationId ? `${err.message} (Ref: ${err.correlationId})` : err.message;
+  }
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  return fallback;
+}
+
+function generateCorrelationId(): string | null {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return null;
 }
 
 export function getStoredToken(): string | null {
@@ -83,19 +102,47 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
+  const clientCorrelationId = generateCorrelationId();
+  if (clientCorrelationId && !headers.has("X-Correlation-Id")) {
+    headers.set("X-Correlation-Id", clientCorrelationId);
+  }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers,
+    });
+  } catch {
+    console.error("[JamSync API] Network error", {
+      method: init.method || "GET",
+      path,
+      correlationId: clientCorrelationId,
+    });
+    throw new ApiClientError(
+      0,
+      "NETWORK_ERROR",
+      "Unable to reach JamSync API server. Check your connection or backend availability.",
+      clientCorrelationId ?? undefined
+    );
+  }
 
+  const responseCorrelationId = res.headers.get("X-Correlation-Id") || undefined;
   const payload = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new ApiClientError(
-      res.status,
-      payload?.errorCode || "REQUEST_FAILED",
-      payload?.message || `Request failed with status ${res.status}`
-    );
+    const correlationId = responseCorrelationId || payload?.correlationId || clientCorrelationId || undefined;
+    const errorCode = payload?.errorCode || "REQUEST_FAILED";
+    const message = payload?.message || `Request failed with status ${res.status}`;
+    if (res.status >= 500) {
+      console.error("[JamSync API] Server error", {
+        method: init.method || "GET",
+        path,
+        status: res.status,
+        errorCode,
+        correlationId,
+      });
+    }
+    throw new ApiClientError(res.status, errorCode, message, correlationId);
   }
   return (payload as ApiEnvelope<T>).data;
 }

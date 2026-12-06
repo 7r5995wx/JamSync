@@ -6,6 +6,7 @@ spring:
     password: ${SPRING_DATASOURCE_PASSWORD:jamsync_dev_password}
     driver-class-name: org.postgresql.Driver
     hikari:
+      pool-name: jamsync-hikari
       maximum-pool-size: 10
       connection-timeout: 5000
       validation-timeout: 3000
@@ -26,3 +27,10 @@ spring:
 jamsync:
   redis:
     enabled: true
+  livekit:
+    health-probe-enabled: ${LIVEKIT_HEALTH_PROBE_ENABLED:true}
+
+logging:
+  structured:
+    format:
+      console: com.jamsync.observability.JamSyncStructuredLogFormatter

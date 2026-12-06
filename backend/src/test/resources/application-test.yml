@@ -14,6 +14,10 @@ management:
   health:
     redis:
       enabled: false
+  endpoint:
+    health:
+      probes:
+        enabled: true
 
 jamsync:
   redis:

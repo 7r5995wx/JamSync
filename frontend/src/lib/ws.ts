@@ -5,10 +5,25 @@ import type { RealtimeConnectionState, RoomEventMessage } from "@/types/jamsync"
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080").replace(/\/+$/, "");
 const WS_URL = (process.env.NEXT_PUBLIC_WS_URL || `${API_BASE}/ws`).replace(/\/+$/, "");
 
+export function classifyStompErrorMessage(rawHeader?: string): string {
+  const normalized = (rawHeader || "").trim();
+  const lower = normalized.toLowerCase();
+  if (
+    lower.includes("unauthorized") ||
+    lower.includes("token") ||
+    lower.includes("forbidden") ||
+    lower.includes("access denied")
+  ) {
+    return "Real-time sync authentication or room permission failed. Rejoin the room or sign in again.";
+  }
+  return normalized || "Real-time room sync broker error.";
+}
+
 export class JamSyncWsClient {
   private client: Client | null = null;
   private hasConnectedOnce = false;
   private intentionallyClosed = false;
+  private stompAuthFailed = false;
 
   connect(
     roomCode: string,
@@ -19,6 +34,7 @@ export class JamSyncWsClient {
     this.disconnect();
     this.intentionallyClosed = false;
     this.hasConnectedOnce = false;
+    this.stompAuthFailed = false;
 
     const normalizedCode = roomCode.toUpperCase();
     onStateChange?.("connecting");
@@ -33,6 +49,7 @@ export class JamSyncWsClient {
       heartbeatOutgoing: 10000,
       onConnect: () => {
         this.hasConnectedOnce = true;
+        this.stompAuthFailed = false;
         onStateChange?.("connected");
         this.client?.subscribe(`/topic/rooms/${normalizedCode}`, (msg: IMessage) => {
           try {
@@ -44,22 +61,32 @@ export class JamSyncWsClient {
         });
       },
       onDisconnect: () => {
-        if (!this.intentionallyClosed) {
-          onStateChange?.("disconnected");
+        if (!this.intentionallyClosed && !this.stompAuthFailed) {
+          onStateChange?.("disconnected", "Disconnected from real-time room sync.");
         }
       },
       onWebSocketClose: () => {
-        if (!this.intentionallyClosed) {
-          onStateChange?.(this.hasConnectedOnce ? "reconnecting" : "disconnected");
+        if (!this.intentionallyClosed && !this.stompAuthFailed) {
+          onStateChange?.(
+            this.hasConnectedOnce ? "reconnecting" : "disconnected",
+            this.hasConnectedOnce ? "WebSocket transport interrupted — reconnecting..." : "WebSocket connection closed."
+          );
         }
       },
       onStompError: (frame) => {
-        const msg = frame.headers["message"] || "Real-time room sync authentication or broker error.";
+        this.stompAuthFailed = true;
+        const msg = classifyStompErrorMessage(frame.headers["message"]);
+        console.warn("[JamSync WS] STOMP error", { roomCode: normalizedCode, message: msg });
         onStateChange?.("failed", msg);
+        // Stop endless reconnect loops when authentication/permission was explicitly rejected
+        void this.client?.deactivate();
       },
       onWebSocketError: () => {
-        if (!this.intentionallyClosed) {
-          onStateChange?.(this.hasConnectedOnce ? "reconnecting" : "failed", "WebSocket connection interrupted.");
+        if (!this.intentionallyClosed && !this.stompAuthFailed) {
+          onStateChange?.(
+            this.hasConnectedOnce ? "reconnecting" : "failed",
+            "WebSocket transport error — check network or backend availability."
+          );
         }
       },
     });

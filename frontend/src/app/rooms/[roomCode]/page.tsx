@@ -13,7 +13,7 @@ import { VibeFeed } from "@/components/room/VibeFeed";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { getStoredIdentity, getStoredToken, jamSyncApi } from "@/lib/api";
+import { formatClientError, getStoredIdentity, getStoredToken, jamSyncApi } from "@/lib/api";
 import {
   captureDeviceAudioForBroadcast,
   connectToLiveKitRoom,
@@ -56,6 +56,7 @@ export default function RoomStudioPage() {
   const [capabilities, setCapabilities] = useState<AudioCaptureCapabilitiesResponse | null>(null);
   const [events, setEvents] = useState<RoomEventMessage[]>([]);
   const [wsState, setWsState] = useState<RealtimeConnectionState>("connecting");
+  const [wsError, setWsError] = useState<string | null>(null);
   const [livekitState, setLivekitState] = useState<RealtimeConnectionState>("connecting");
   const [livekitError, setLivekitError] = useState<string | null>(null);
   const [broadcastStatus, setBroadcastStatus] = useState<BroadcastLifecycleStatus>("idle");
@@ -132,7 +133,7 @@ export default function RoomStudioPage() {
       }
     } catch (err) {
       if (isMountedRef.current) {
-        setError(err instanceof Error ? err.message : "Failed to load room");
+        setError(formatClientError(err, "Failed to load room"));
       }
     }
   }, [roomCode, cleanupBroadcastLocally]);
@@ -212,9 +213,10 @@ export default function RoomStudioPage() {
       if (!isMountedRef.current) return;
       setLivekitState("failed");
       setLivekitError(
-        err instanceof Error
-          ? err.message
-          : "LiveKit SFU is unreachable. Ensure Docker Compose or LiveKit server is running."
+        formatClientError(
+          err,
+          "LiveKit SFU is unreachable. Ensure Docker Compose or LiveKit server is running."
+        )
       );
     }
   }, [roomCode]);
@@ -297,15 +299,20 @@ export default function RoomStudioPage() {
               void refreshRoom();
             }
           },
-          (nextWsState) => {
+          (nextWsState, nextWsError) => {
             setWsState(nextWsState);
+            if (nextWsState === "connected") {
+              setWsError(null);
+            } else if (nextWsError) {
+              setWsError(nextWsError);
+            }
           }
         );
 
         await connectLiveKit();
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Unable to enter room");
+          setError(formatClientError(err, "Unable to enter room"));
         }
       }
     };
@@ -488,6 +495,12 @@ export default function RoomStudioPage() {
         {actionError && (
           <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
             {actionError}
+          </div>
+        )}
+
+        {wsState === "failed" && wsError && (
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
+            {wsError}
           </div>
         )}
 

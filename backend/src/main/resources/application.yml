@@ -26,10 +26,25 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       show-details: when_authorized
+      show-components: when_authorized
+      roles: ADMIN
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState,ping
+        readiness:
+          include: readinessState,db,presenceStore,configuration
+  metrics:
+    tags:
+      application: ${spring.application.name:jamsync-backend}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
 
 jamsync:
   cors:
@@ -44,6 +59,7 @@ jamsync:
     api-key: ${LIVEKIT_API_KEY:devkey}
     api-secret: ${LIVEKIT_API_SECRET:jamsync-livekit-secret-key-min-32-chars}
     token-ttl-seconds: ${LIVEKIT_TOKEN_TTL_SECONDS:14400}
+    health-probe-enabled: ${LIVEKIT_HEALTH_PROBE_ENABLED:false}
   ice:
     stun-url: ${JAMSYNC_STUN_URL:stun:stun.l.google.com:19302}
     turn-url: ${JAMSYNC_TURN_URL:turn:localhost:3478}

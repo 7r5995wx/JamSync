@@ -94,8 +94,9 @@ docker compose up --build
 
 - **Frontend**: http://localhost:3000
 - **Backend API**: http://localhost:8080
-- **Actuator Health**: http://localhost:8080/actuator/health
+- **Actuator Health / Probes**: http://localhost:8080/actuator/health (`/liveness`, `/readiness`)
 - **LiveKit SFU**: ws://localhost:7880
+- **Operations & Observability Guide**: [docs/OPERATIONS.md](docs/OPERATIONS.md)
 
 ### Option 2: Backend & Frontend Dev Mode (No Docker Required)
 

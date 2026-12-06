@@ -24,3 +24,7 @@ management:
 jamsync:
   redis:
     enabled: ${REDIS_ENABLED:false}
+
+logging:
+  pattern:
+    console: "%d{ISO8601} %-5level [%thread] %logger{36} [req=%X{requestId:-} corr=%X{correlationId:-} user=%X{userId:-} room=%X{roomCode:-}] - %msg%n"

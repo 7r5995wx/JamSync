@@ -1,5 +1,6 @@
 package com.jamsync.auth.security;
 
+import com.jamsync.observability.ObservabilityContext;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -33,6 +34,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         new UsernamePasswordAuthenticationToken(principal, token, principal.getAuthorities());
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
+                ObservabilityContext.setUserPrincipal(principal);
             });
         }
         filterChain.doFilter(request, response);

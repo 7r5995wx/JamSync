@@ -20,6 +20,8 @@ public interface RoomParticipantRepository extends JpaRepository<RoomParticipant
 
     long countByRoomIdAndLeftAtIsNull(UUID roomId);
 
+    long countByLeftAtIsNull();
+
     @Query("SELECT p.roomId, COUNT(p) FROM RoomParticipant p " +
            "WHERE p.roomId IN :roomIds AND p.leftAt IS NULL GROUP BY p.roomId")
     List<Object[]> countActiveByRoomIds(@Param("roomIds") Collection<UUID> roomIds);

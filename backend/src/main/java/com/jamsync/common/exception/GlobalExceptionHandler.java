@@ -1,10 +1,14 @@
 package com.jamsync.common.exception;
 
 import com.jamsync.common.response.ErrorResponse;
+import com.jamsync.observability.JamSyncMetrics;
+import com.jamsync.observability.SensitiveDataRedactor;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,6 +26,12 @@ import java.util.Map;
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    private final JamSyncMetrics metrics;
+
+    public GlobalExceptionHandler(ObjectProvider<JamSyncMetrics> metricsProvider) {
+        this.metrics = metricsProvider != null ? metricsProvider.getIfAvailable() : null;
+    }
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ErrorResponse> handleApiException(ApiException ex, HttpServletRequest request) {
@@ -62,14 +72,34 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrity(DataIntegrityViolationException ex, HttpServletRequest request) {
-        log.warn("Data integrity violation at {}: {}", request.getRequestURI(), ex.getMostSpecificCause().getMessage());
+        if (metrics != null) {
+            metrics.recordDbFailure("data_integrity");
+        }
+        log.warn("Data integrity violation at {}: {}",
+                SensitiveDataRedactor.redact(request.getRequestURI()),
+                SensitiveDataRedactor.redact(ex.getMostSpecificCause().getMessage()));
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ErrorResponse.of("DATA_CONFLICT", "Operation conflicts with existing data", request.getRequestURI()));
     }
 
+    @ExceptionHandler(DataAccessException.class)
+    public ResponseEntity<ErrorResponse> handleDataAccess(DataAccessException ex, HttpServletRequest request) {
+        if (metrics != null) {
+            metrics.recordDbFailure("data_access");
+        }
+        log.error("Database access failure at {} type={}",
+                SensitiveDataRedactor.redact(request.getRequestURI()),
+                ex.getClass().getSimpleName());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ErrorResponse.of("SERVICE_UNAVAILABLE", "Database service temporarily unavailable", request.getRequestURI()));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex, HttpServletRequest request) {
-        log.error("Unhandled exception at {}", request.getRequestURI(), ex);
+        log.error("Unhandled exception at {} type={} message={}",
+                SensitiveDataRedactor.redact(request.getRequestURI()),
+                ex.getClass().getSimpleName(),
+                SensitiveDataRedactor.redact(ex.getMessage()));
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ErrorResponse.of("INTERNAL_ERROR", "An unexpected error occurred", request.getRequestURI()));
     }

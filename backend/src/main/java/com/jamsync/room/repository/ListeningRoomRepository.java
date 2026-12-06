@@ -29,6 +29,8 @@ public interface ListeningRoomRepository extends JpaRepository<ListeningRoom, UU
 
     boolean existsByRoomCodeIgnoreCase(String roomCode);
 
+    long countByStatusIn(List<RoomStatus> statuses);
+
     List<ListeningRoom> findByVisibilityAndStatusInOrderByCreatedAtDesc(
             RoomVisibility visibility, List<RoomStatus> statuses);
 

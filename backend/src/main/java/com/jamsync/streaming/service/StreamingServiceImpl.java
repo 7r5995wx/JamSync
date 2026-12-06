@@ -6,6 +6,8 @@ import com.jamsync.common.exception.ForbiddenException;
 import com.jamsync.common.exception.InvalidRoomStateException;
 import com.jamsync.common.exception.ResourceNotFoundException;
 import com.jamsync.infrastructure.redis.RoomPresenceStore;
+import com.jamsync.observability.JamSyncMetrics;
+import com.jamsync.observability.ObservabilityContext;
 import com.jamsync.participant.entity.ParticipantRole;
 import com.jamsync.participant.entity.RoomParticipant;
 import com.jamsync.participant.repository.RoomParticipantRepository;
@@ -23,6 +25,7 @@ import com.jamsync.websocket.handler.RoomEventPublisher;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,13 +48,24 @@ public class StreamingServiceImpl implements StreamingService {
     private final RoomPresenceStore presenceStore;
     private final RoomEventPublisher eventPublisher;
     private final List<AudioCaptureSource> audioCaptureSources;
+    private JamSyncMetrics metrics;
+
+    @Autowired(required = false)
+    public void setMetrics(JamSyncMetrics metrics) {
+        this.metrics = metrics;
+    }
 
     @Override
     @Transactional(readOnly = true)
     public StreamingTokenResponse issueToken(String roomCode, JamSyncUserPrincipal principal) {
+        long startNanos = System.nanoTime();
         ListeningRoom room = findRoom(roomCode);
+        ObservabilityContext.setRoomCode(room.getRoomCode());
         if (room.getStatus() == RoomStatus.ENDED) {
             log.warn("Rejected LiveKit token request for ended roomCode={}", room.getRoomCode());
+            if (metrics != null) {
+                metrics.recordLiveKitToken(null, false, System.nanoTime() - startNanos);
+            }
             throw new InvalidRoomStateException("Cannot issue a media token for an ended party");
         }
 
@@ -59,15 +73,22 @@ public class StreamingServiceImpl implements StreamingService {
         String identity = participant.getId().toString();
 
         try {
-            return streamingProvider.issueRoomToken(
+            StreamingTokenResponse response = streamingProvider.issueRoomToken(
                     room.getRoomCode(),
                     identity,
                     participant.getDisplayName(),
                     participant.getRole()
             );
+            if (metrics != null) {
+                metrics.recordLiveKitToken(participant.getRole(), true, System.nanoTime() - startNanos);
+            }
+            return response;
         } catch (RuntimeException ex) {
-            log.error("Failed issuing streaming token roomCode={} participantId={} role={}",
-                    room.getRoomCode(), participant.getId(), participant.getRole(), ex);
+            if (metrics != null) {
+                metrics.recordLiveKitToken(participant.getRole(), false, System.nanoTime() - startNanos);
+            }
+            log.error("Failed issuing streaming token roomCode={} participantId={} role={} errorType={}",
+                    room.getRoomCode(), participant.getId(), participant.getRole(), ex.getClass().getSimpleName());
             throw ex;
         }
     }
@@ -138,6 +159,7 @@ public class StreamingServiceImpl implements StreamingService {
             }
         }
 
+        boolean wasBroadcasting = existingState.isPresent() && existingState.get().broadcasting();
         Instant now = Instant.now();
         if (broadcasting) {
             presenceStore.setBroadcastState(room.getId(), new RoomPresenceStore.BroadcastState(
@@ -148,10 +170,16 @@ public class StreamingServiceImpl implements StreamingService {
                     sourceLabel,
                     now.toEpochMilli()
             ));
+            if (!wasBroadcasting && metrics != null) {
+                metrics.recordBroadcastStart();
+            }
             log.info("Broadcast started roomCode={} participantId={} sourceType={} sourceLabel={}",
                     room.getRoomCode(), participant.getId(), sourceType, sourceLabel);
         } else {
             presenceStore.clearBroadcastState(room.getId());
+            if (wasBroadcasting && metrics != null) {
+                metrics.recordBroadcastStop("stop");
+            }
             log.info("Broadcast stopped roomCode={} participantId={}",
                     room.getRoomCode(), participant.getId());
         }
