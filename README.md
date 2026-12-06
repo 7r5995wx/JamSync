@@ -133,16 +133,25 @@ Integration tests in `JamSyncApiIntegrationTest` verify registration, login, gue
 ### GitHub Actions CI
 
 `.github/workflows/ci.yml` runs on pushes to `main` and development branches as well as pull requests targeting `main`:
-- **Backend**: Java 21 (Temurin) + Maven cache → `cd backend && ./mvnw -B test`
+- **Backend**: Java 21 (Temurin) + Maven cache → `cd backend && ./mvnw -B verify` (Surefire + Postgres/Redis Testcontainers)
 - **Frontend**: Node.js 20 + npm cache (`frontend/package-lock.json`) → `npm ci`, `npm test`, `npx tsc --noEmit`, and `npm run build`
 
-### Two-Browser End-to-End Audio Verification (Manual)
+### Two-Browser End-to-End Audio Verification
 
-Automated CI tests mock `getDisplayMedia`, `HTMLAudioElement`, and LiveKit `Room` events; confirming genuine audible WebRTC audio requires two independent Chrome/Edge browser windows connected to Docker Compose (`docker compose up -d --build`) or production (Vercel + Railway + LiveKit Cloud):
+When the full Docker Compose stack is running (`docker compose up -d --build`), you can execute the automated two-browser Chrome WebRTC audio E2E suite:
+
+```bash
+cd frontend
+npm run test:e2e
+```
+
+This launches independent Chrome sessions using a local Web Audio synthesizer tab, verifies real `getDisplayMedia()` browser-tab capture through LiveKit SFU and Coturn TURN relay, measures non-silent audio energy at the listener `<audio>` element, and validates Co-Host playback, late joiner autoplay unlock, tab-close `onended`, refresh recovery, and error guards.
+
+For final human audible playback verification:
 
 1. **Host (Chrome / Edge Window 1)**: Register/sign in, create a listening room, click **Start Listening Party**, open a YouTube/Spotify Web tab in the same browser, click **Share Browser Tab Audio**, choose that tab in the picker with **Share tab audio** checked, and confirm **TRANSMITTING LIVE**.
 2. **Listener (Chrome / Edge Incognito Window 2)**: Open the generated invitation link, join with a display name, and click **Enable Audio Playback** if the browser blocks autoplay.
-3. **Verify**: Host audio is audible with zero duplicate playback; volume slider and mute toggle work; a third listener joining late hears the active stream; clicking **Stop Sharing Audio** (or stopping via the browser bar) returns the listener UI to **Host stopped sharing**; and network reconnect does not attach duplicate `<audio>` streams.
+3. **Verify**: Host audio is audible on speakers/headphones with zero duplicate playback; volume slider and mute toggle work; a third listener joining late hears the active stream; clicking **Stop Sharing Audio** (or stopping via the browser bar) returns the listener UI to **Host stopped sharing**; and network reconnect does not attach duplicate `<audio>` streams.
 
 ---
 

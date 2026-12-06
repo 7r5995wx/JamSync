@@ -166,24 +166,27 @@ test("captureDeviceAudioForBroadcast throws NO_AUDIO_TRACK and never falls back 
   );
 });
 
-test("captureDeviceAudioForBroadcast maps NotAllowedError to PERMISSION_DENIED", async () => {
-  await assert.rejects(
-    () =>
-      captureDeviceAudioForBroadcast({
-        mediaDevices: {
-          getDisplayMedia: async () => {
-            const err = new Error("Permission denied");
-            err.name = "NotAllowedError";
-            throw err;
+test("captureDeviceAudioForBroadcast maps NotAllowedError, AbortError, and InvalidStateError to PERMISSION_DENIED with actionable guidance", async () => {
+  for (const errorName of ["NotAllowedError", "AbortError", "InvalidStateError"]) {
+    await assert.rejects(
+      () =>
+        captureDeviceAudioForBroadcast({
+          mediaDevices: {
+            getDisplayMedia: async () => {
+              const err = new Error(`Rejected with ${errorName}`);
+              err.name = errorName;
+              throw err;
+            },
           },
-        },
-      }),
-    (err: unknown) => {
-      assert.ok(err instanceof AudioCaptureError);
-      assert.equal(err.code, "PERMISSION_DENIED");
-      return true;
-    }
-  );
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof AudioCaptureError);
+        assert.equal(err.code, "PERMISSION_DENIED");
+        assert.ok(err.guidance.length > 0);
+        return true;
+      }
+    );
+  }
 });
 
 test("captureDeviceAudioForBroadcast throws UNSUPPORTED_BROWSER when getDisplayMedia is unavailable or NotSupportedError occurs", async () => {

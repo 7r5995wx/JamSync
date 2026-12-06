@@ -81,6 +81,12 @@ export default function RoomStudioPage() {
   const isMountedRef = useRef(true);
   const canBroadcastRef = useRef<boolean | null>(null);
   const connectLiveKitRef = useRef<(() => Promise<void>) | null>(null);
+  const detailVersionRef = useRef(0);
+
+  const applyRoomDetail = useCallback((next: RoomDetailResponse) => {
+    detailVersionRef.current += 1;
+    setDetail(next);
+  }, []);
 
   const cleanupBroadcastLocally = useCallback(() => {
     stopCaptureRef.current?.();
@@ -93,9 +99,10 @@ export default function RoomStudioPage() {
   }, []);
 
   const refreshRoom = useCallback(async () => {
+    const requestVersion = detailVersionRef.current;
     try {
       const latest = await jamSyncApi.getRoom(roomCode);
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || detailVersionRef.current !== requestVersion) return;
       setDetail(latest);
       if (latest.room.broadcasting) {
         setHostStoppedSharing(false);
@@ -234,7 +241,7 @@ export default function RoomStudioPage() {
         ]);
         if (cancelled) return;
 
-        setDetail(joined.room);
+        applyRoomDetail(joined.room);
         setCurrentParticipant(joined.participant);
         canBroadcastRef.current =
           joined.participant.role === "HOST" || joined.participant.role === "CO_HOST";
@@ -329,7 +336,7 @@ export default function RoomStudioPage() {
       void lkRoomRef.current?.disconnect().catch(() => undefined);
       lkRoomRef.current = null;
     };
-  }, [roomCode, router, refreshRoom, cleanupBroadcastLocally, connectLiveKit]);
+  }, [roomCode, router, refreshRoom, applyRoomDetail, cleanupBroadcastLocally, connectLiveKit]);
 
   const handleStartShare = async () => {
     if (broadcastLockRef.current || publishedTrackRef.current || isBroadcastingRef.current) {
@@ -488,22 +495,44 @@ export default function RoomStudioPage() {
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="lg:col-span-8 space-y-6">
             {canBroadcast ? (
-              <AudioShareControl
-                roomStatus={room.status}
-                broadcasting={room.broadcasting}
-                broadcastStatus={broadcastStatus}
-                sourceLabel={room.broadcastSourceLabel}
-                livekitState={livekitState}
-                livekitError={livekitError}
-                listenerCount={listenerCount}
-                localStream={localStream}
-                trackMuted={localTrackMuted}
-                capabilities={capabilities}
-                externalError={actionError}
-                onStartShare={handleStartShare}
-                onStopShare={stopBroadcast}
-                onReconnectMedia={connectLiveKit}
-              />
+              <>
+                <AudioShareControl
+                  roomStatus={room.status}
+                  broadcasting={broadcastStatus === "broadcasting" || (room.broadcasting && !remoteStream)}
+                  broadcastStatus={broadcastStatus}
+                  sourceLabel={room.broadcastSourceLabel}
+                  livekitState={livekitState}
+                  livekitError={livekitError}
+                  listenerCount={listenerCount}
+                  localStream={localStream}
+                  trackMuted={localTrackMuted}
+                  capabilities={capabilities}
+                  externalError={actionError}
+                  onStartShare={handleStartShare}
+                  onStopShare={stopBroadcast}
+                  onReconnectMedia={connectLiveKit}
+                />
+                {!localStream && remoteStream && (
+                  <AudioListenerDeck
+                    roomStatus={room.status}
+                    broadcasting={room.broadcasting}
+                    broadcasterName={room.hostUsername}
+                    sourceLabel={room.broadcastSourceLabel}
+                    remoteStream={remoteStream}
+                    remoteMuted={remoteTrackMuted}
+                    canPlaybackAudio={canPlaybackAudio}
+                    livekitState={livekitState}
+                    livekitError={livekitError}
+                    hostReconnecting={hostReconnecting}
+                    hostStoppedSharing={hostStoppedSharing}
+                    onResumePlayback={async () => {
+                      await lkRoomRef.current?.startAudio();
+                      setCanPlaybackAudio(true);
+                    }}
+                    onReconnectMedia={connectLiveKit}
+                  />
+                )}
+              </>
             ) : (
               <AudioListenerDeck
                 roomStatus={room.status}
@@ -538,16 +567,16 @@ export default function RoomStudioPage() {
                 room={room}
                 onStartParty={async () => {
                   const updated = await jamSyncApi.startParty(roomCode);
-                  setDetail(updated);
+                  applyRoomDetail(updated);
                 }}
                 onEndParty={async () => {
                   await stopBroadcast().catch(() => undefined);
                   const updated = await jamSyncApi.endParty(roomCode);
-                  setDetail(updated);
+                  applyRoomDetail(updated);
                 }}
                 onToggleLock={async () => {
                   const updated = await jamSyncApi.setRoomLocked(roomCode, !room.locked);
-                  setDetail(updated);
+                  applyRoomDetail(updated);
                 }}
                 onCreateInvite={() => jamSyncApi.createInvitation(roomCode)}
               />
@@ -564,7 +593,7 @@ export default function RoomStudioPage() {
               }}
               onTransferHost={async (id) => {
                 const updated = await jamSyncApi.transferHost(roomCode, id);
-                setDetail(updated);
+                applyRoomDetail(updated);
                 await refreshRoom();
               }}
               onUpdateRole={async (id, role: ParticipantRole) => {

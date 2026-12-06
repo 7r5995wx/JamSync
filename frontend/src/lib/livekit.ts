@@ -74,11 +74,18 @@ export async function captureDeviceAudioForBroadcast(
     });
   } catch (err) {
     const domErr = err as { name?: string; message?: string };
-    if (domErr?.name === "NotAllowedError" || domErr?.name === "PermissionDeniedError") {
+    if (domErr?.name === "NotAllowedError" || domErr?.name === "PermissionDeniedError" || domErr?.name === "AbortError") {
       throw new AudioCaptureError(
         "PERMISSION_DENIED",
         "Audio capture permission was denied or cancelled.",
         "Click 'Share Browser Tab Audio' again, select the tab playing music, and enable 'Share tab audio'."
+      );
+    }
+    if (domErr?.name === "InvalidStateError") {
+      throw new AudioCaptureError(
+        "PERMISSION_DENIED",
+        "Tab audio capture requires the JamSync tab to be active and focused.",
+        "Focus this JamSync tab and click 'Share Browser Tab Audio' again to open the browser picker."
       );
     }
     if (domErr?.name === "NotSupportedError" || domErr?.name === "NotFoundError") {
