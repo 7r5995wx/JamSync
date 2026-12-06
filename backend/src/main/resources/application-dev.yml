@@ -1,0 +1,26 @@
+# Local developer profile with embedded H2 (PostgreSQL mode) & in-memory Redis fallback when Redis isn't running
+spring:
+  datasource:
+    url: jdbc:h2:mem:jamsync;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: false
+  flyway:
+    enabled: false
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+management:
+  health:
+    redis:
+      enabled: false
+
+jamsync:
+  redis:
+    enabled: ${REDIS_ENABLED:false}

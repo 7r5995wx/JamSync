@@ -1,0 +1,22 @@
+# Production / Docker Compose profile with PostgreSQL + Flyway + Redis + LiveKit + Coturn
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://postgres:5432/jamsync}
+    username: ${SPRING_DATASOURCE_USERNAME:jamsync}
+    password: ${SPRING_DATASOURCE_PASSWORD:jamsync_dev_password}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:redis}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
+
+jamsync:
+  redis:
+    enabled: true

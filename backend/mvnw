@@ -1,0 +1,11 @@
+#!/usr/bin/env sh
+set -eu
+MVN_BIN=$(ls "$HOME"/.m2/wrapper/dists/apache-maven-3.9.11/*/bin/mvn "$HOME"/.m2/wrapper/dists/apache-maven-3.9.11/*/*/bin/mvn 2>/dev/null | head -n 1 || true)
+if [ -n "$MVN_BIN" ] && [ -x "$MVN_BIN" ]; then
+  exec "$MVN_BIN" "$@"
+fi
+if command -v mvn >/dev/null 2>&1; then
+  exec mvn "$@"
+fi
+echo "Maven not found in PATH or ~/.m2/wrapper/dists" >&2
+exit 1

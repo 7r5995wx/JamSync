@@ -1,0 +1,26 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:jamsync_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  flyway:
+    enabled: false
+
+management:
+  health:
+    redis:
+      enabled: false
+
+jamsync:
+  redis:
+    enabled: false
+  jwt:
+    secret: test-jamsync-jwt-signing-secret-must-be-at-least-32-bytes
+  livekit:
+    api-key: testkey
+    api-secret: test-livekit-secret-key-must-be-at-least-32-bytes
+    public-url: ws://localhost:7880

@@ -1,0 +1,232 @@
+import type {
+  AudioCaptureCapabilitiesResponse,
+  AuthResponse,
+  BroadcastSessionResponse,
+  ConnectionStatus,
+  CurrentIdentity,
+  JoinRoomResponse,
+  ParticipantResponse,
+  ParticipantRole,
+  RoomDetailResponse,
+  RoomInvitationResponse,
+  RoomResponse,
+  RoomVisibility,
+  StreamingTokenResponse,
+} from "@/types/jamsync";
+
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080").replace(/\/+$/, "");
+const TOKEN_STORAGE_KEY = "jamsync_access_token";
+const IDENTITY_STORAGE_KEY = "jamsync_identity";
+
+export interface ApiEnvelope<T> {
+  success: boolean;
+  data: T;
+  message?: string | null;
+  timestamp: string;
+}
+
+export class ApiClientError extends Error {
+  status: number;
+  errorCode: string;
+
+  constructor(status: number, errorCode: string, message: string) {
+    super(message);
+    this.status = status;
+    this.errorCode = errorCode;
+  }
+}
+
+export function getStoredToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
+export function storeAuthSession(auth: AuthResponse): void {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(TOKEN_STORAGE_KEY, auth.accessToken);
+  localStorage.setItem(
+    IDENTITY_STORAGE_KEY,
+    JSON.stringify({
+      userId: auth.user?.id ?? null,
+      guestSessionId: auth.guestSessionId ?? null,
+      username: auth.displayName,
+      email: auth.user?.email ?? null,
+      role: auth.user?.role ?? "LISTENER",
+      guest: auth.guest,
+    })
+  );
+}
+
+export function getStoredIdentity(): CurrentIdentity | null {
+  if (typeof window === "undefined") return null;
+  const raw = localStorage.getItem(IDENTITY_STORAGE_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as CurrentIdentity;
+  } catch {
+    return null;
+  }
+}
+
+export function clearAuthSession(): void {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem(TOKEN_STORAGE_KEY);
+  localStorage.removeItem(IDENTITY_STORAGE_KEY);
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getStoredToken();
+  const headers = new Headers(init.headers);
+  if (!headers.has("Content-Type") && init.body) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers,
+  });
+
+  const payload = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new ApiClientError(
+      res.status,
+      payload?.errorCode || "REQUEST_FAILED",
+      payload?.message || `Request failed with status ${res.status}`
+    );
+  }
+  return (payload as ApiEnvelope<T>).data;
+}
+
+export const jamSyncApi = {
+  register: async (username: string, email: string, password: string): Promise<AuthResponse> => {
+    const data = await request<AuthResponse>("/api/v1/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ username, email, password }),
+    });
+    storeAuthSession(data);
+    return data;
+  },
+
+  login: async (identifier: string, password: string): Promise<AuthResponse> => {
+    const data = await request<AuthResponse>("/api/v1/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ identifier, password }),
+    });
+    storeAuthSession(data);
+    return data;
+  },
+
+  logout: async (): Promise<void> => {
+    try {
+      await request<void>("/api/v1/auth/logout", { method: "POST" });
+    } finally {
+      clearAuthSession();
+    }
+  },
+
+  getMe: () => request<CurrentIdentity>("/api/v1/auth/me"),
+
+  listPublicRooms: () => request<RoomResponse[]>("/api/v1/rooms/public"),
+
+  listMyRooms: () => request<RoomResponse[]>("/api/v1/rooms/mine"),
+
+  createRoom: (name: string, visibility: RoomVisibility, maxParticipants: number) =>
+    request<RoomDetailResponse>("/api/v1/rooms", {
+      method: "POST",
+      body: JSON.stringify({ name, visibility, maxParticipants }),
+    }),
+
+  getRoom: (roomCode: string) => request<RoomDetailResponse>(`/api/v1/rooms/${encodeURIComponent(roomCode)}`),
+
+  resolveInvitation: (token: string) =>
+    request<RoomResponse>(`/api/v1/rooms/invitations/${encodeURIComponent(token)}`),
+
+  joinRoom: async (params: {
+    roomCode?: string;
+    invitationToken?: string;
+    displayName?: string;
+  }): Promise<JoinRoomResponse> => {
+    const data = await request<JoinRoomResponse>("/api/v1/rooms/join", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+    if (data.guestAuth) {
+      storeAuthSession(data.guestAuth);
+    }
+    return data;
+  },
+
+  leaveRoom: (roomCode: string) =>
+    request<void>(`/api/v1/rooms/${encodeURIComponent(roomCode)}/leave`, { method: "POST" }),
+
+  startParty: (roomCode: string) =>
+    request<RoomDetailResponse>(`/api/v1/rooms/${encodeURIComponent(roomCode)}/start`, { method: "POST" }),
+
+  endParty: (roomCode: string) =>
+    request<RoomDetailResponse>(`/api/v1/rooms/${encodeURIComponent(roomCode)}/end`, { method: "POST" }),
+
+  setRoomLocked: (roomCode: string, locked: boolean) =>
+    request<RoomDetailResponse>(`/api/v1/rooms/${encodeURIComponent(roomCode)}/lock`, {
+      method: "POST",
+      body: JSON.stringify({ locked }),
+    }),
+
+  createInvitation: (roomCode: string, expiresInHours = 24) =>
+    request<RoomInvitationResponse>(`/api/v1/rooms/${encodeURIComponent(roomCode)}/invitations`, {
+      method: "POST",
+      body: JSON.stringify({ expiresInHours }),
+    }),
+
+  transferHost: (roomCode: string, targetParticipantId: string) =>
+    request<RoomDetailResponse>(`/api/v1/rooms/${encodeURIComponent(roomCode)}/transfer-host`, {
+      method: "POST",
+      body: JSON.stringify({ targetParticipantId }),
+    }),
+
+  removeParticipant: (roomCode: string, participantId: string) =>
+    request<void>(`/api/v1/rooms/${encodeURIComponent(roomCode)}/participants/${participantId}`, {
+      method: "DELETE",
+    }),
+
+  updateParticipantRole: (roomCode: string, participantId: string, role: ParticipantRole) =>
+    request<ParticipantResponse>(`/api/v1/rooms/${encodeURIComponent(roomCode)}/participants/${participantId}/role`, {
+      method: "PATCH",
+      body: JSON.stringify({ role }),
+    }),
+
+  issueStreamingToken: (roomCode: string) =>
+    request<StreamingTokenResponse>(`/api/v1/streaming/rooms/${encodeURIComponent(roomCode)}/token`, {
+      method: "POST",
+    }),
+
+  updateBroadcastState: (roomCode: string, broadcasting: boolean, sourceType?: string, sourceLabel?: string) =>
+    request<BroadcastSessionResponse>(`/api/v1/streaming/rooms/${encodeURIComponent(roomCode)}/broadcast`, {
+      method: "POST",
+      body: JSON.stringify({ broadcasting, sourceType, sourceLabel }),
+    }),
+
+  stopBroadcastKeepalive: (roomCode: string): void => {
+    const token = getStoredToken();
+    if (!token || typeof fetch === "undefined") return;
+    void fetch(`${API_BASE}/api/v1/streaming/rooms/${encodeURIComponent(roomCode)}/broadcast`, {
+      method: "POST",
+      keepalive: true,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ broadcasting: false }),
+    }).catch(() => undefined);
+  },
+
+  updateConnectionStatus: (roomCode: string, status: ConnectionStatus) =>
+    request<ParticipantResponse>(`/api/v1/rooms/${encodeURIComponent(roomCode)}/connection-status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+
+  getCapabilities: () => request<AudioCaptureCapabilitiesResponse>("/api/v1/streaming/capabilities"),
+};

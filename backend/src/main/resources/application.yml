@@ -1,0 +1,51 @@
+spring:
+  application:
+    name: jamsync-backend
+  profiles:
+    default: dev
+  jpa:
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  port: ${PORT:${SERVER_PORT:8080}}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when_authorized
+
+jamsync:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000}
+  jwt:
+    secret: ${JWT_SECRET:jamsync-super-secret-jwt-signing-key-change-in-production-2026}
+    expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+    guest-expiration-ms: ${GUEST_JWT_EXPIRATION_MS:21600000}
+  livekit:
+    url: ${LIVEKIT_URL:ws://localhost:7880}
+    public-url: ${LIVEKIT_PUBLIC_URL:ws://localhost:7880}
+    api-key: ${LIVEKIT_API_KEY:devkey}
+    api-secret: ${LIVEKIT_API_SECRET:jamsync-livekit-secret-key-min-32-chars}
+    token-ttl-seconds: ${LIVEKIT_TOKEN_TTL_SECONDS:14400}
+  ice:
+    stun-url: ${JAMSYNC_STUN_URL:stun:stun.l.google.com:19302}
+    turn-url: ${JAMSYNC_TURN_URL:turn:localhost:3478}
+    turn-username: ${JAMSYNC_TURN_USER:jamsync}
+    turn-credential: ${JAMSYNC_TURN_PASSWORD:jamsync_turn_secret}
+  room:
+    frontend-base-url: ${FRONTEND_BASE_URL:http://localhost:3000}
+    default-invitation-ttl-hours: 24
+    ended-room-retention-hours: 72
+    stale-created-room-hours: 24
+  redis:
+    enabled: ${REDIS_ENABLED:true}

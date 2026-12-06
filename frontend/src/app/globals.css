@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --background: #07080d;
+    --foreground: #f8fafc;
+    --card: #0e111a;
+    --border: rgba(255, 255, 255, 0.08);
+    --accent: #8b5cf6;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+}
+
+.studio-grid-bg {
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(139, 92, 246, 0.14), transparent 45%),
+    radial-gradient(circle at 80% 10%, rgba(16, 185, 129, 0.10), transparent 40%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+}

@@ -1,0 +1,32 @@
+# Environment secrets & local overrides
+.env
+.env.*
+!.env.example
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Java / Maven / Spring Boot build output
+backend/target/
+*.jar
+*.war
+*.log
+.mvn/timing.properties
+
+# Next.js / Node.js build & dependencies
+frontend/node_modules/
+frontend/.next/
+frontend/.test-dist/
+frontend/out/
+frontend/tsconfig.tsbuildinfo
+frontend/.vercel/
+
+# Certificates, keys, IDE config
+*.pem
+*.key
+*.p12
+*.jks
+.idea/
+.vscode/
+*.iml
