@@ -53,9 +53,20 @@ class JamSyncApiIntegrationTest {
         JsonNode createJson = objectMapper.readTree(createResult.getResponse().getContentAsString());
         String roomCode = createJson.at("/data/room/roomCode").asString();
 
-        // 3. Unauthenticated user cannot view private room details directly
+        // 3. Unauthenticated users cannot inspect private rooms, /rooms/mine, or TURN credentials
         mockMvc.perform(get("/api/v1/rooms/" + roomCode))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/rooms/mine"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/streaming/ice-servers"))
+                .andExpect(status().isUnauthorized());
+
+        // 3b. Profile updates reject unsafe avatar URL schemes (e.g. javascript:)
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + listenerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"avatarUrl\": \"javascript:alert(1)\"}"))
+                .andExpect(status().isBadRequest());
 
         // 4. Host generates an invitation link
         MvcResult inviteResult = mockMvc.perform(post("/api/v1/rooms/" + roomCode + "/invitations")
@@ -88,8 +99,8 @@ class JamSyncApiIntegrationTest {
         String guestToken = guestJoinJson.at("/data/guestAuth/accessToken").asString();
         String guestParticipantId = guestJoinJson.at("/data/participant/id").asString();
 
-        // 6. Registered listener joins by room code
-        MvcResult listenerJoinResult = mockMvc.perform(post("/api/v1/rooms/join")
+        // 6. Private room rejects join by roomCode alone without invitation token, allows via invitation
+        mockMvc.perform(post("/api/v1/rooms/join")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + listenerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -97,6 +108,16 @@ class JamSyncApiIntegrationTest {
                                   "roomCode": "%s"
                                 }
                                 """.formatted(roomCode)))
+                .andExpect(status().isForbidden());
+
+        MvcResult listenerJoinResult = mockMvc.perform(post("/api/v1/rooms/join")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + listenerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "invitationToken": "%s"
+                                }
+                                """.formatted(invitationToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.room.participants", hasSize(3)))
                 .andReturn();
@@ -202,7 +223,9 @@ class JamSyncApiIntegrationTest {
 
         mockMvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("UP"));
+                .andExpect(jsonPath("$.status").value("UP"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("X-Frame-Options", "DENY"));
 
         // 11. Host kicks guest & verifies guest cannot rejoin
         mockMvc.perform(delete("/api/v1/rooms/" + roomCode + "/participants/" + guestParticipantId)

@@ -1,8 +1,10 @@
 package com.jamsync.participant;
 
+import com.jamsync.auth.dto.AuthResponse;
 import com.jamsync.auth.security.JamSyncUserPrincipal;
 import com.jamsync.auth.service.AuthService;
 import com.jamsync.common.exception.BadRequestException;
+import com.jamsync.common.exception.ForbiddenException;
 import com.jamsync.infrastructure.redis.InMemoryRoomPresenceStore;
 import com.jamsync.infrastructure.redis.RoomPresenceStore;
 import com.jamsync.participant.dto.JoinRoomRequest;
@@ -257,5 +259,33 @@ class ParticipantServiceImplTest {
         assertTrue(presenceStore.getBroadcastState(roomId).isEmpty());
         verify(eventPublisher).publish(eq("JAM-PART01"), eq(RoomEventType.BROADCAST_STOPPED), eq("DJ_Host"), any());
         verify(eventPublisher).publish(eq("JAM-PART01"), eq(RoomEventType.PARTICIPANT_ROLE_UPDATED), eq("DJ_Host"), any());
+    }
+
+    @Test
+    void privateRoomJoinByRoomCodeWithoutInvitationShouldBeDeniedForNonMembers() {
+        ListeningRoom privateRoom = ListeningRoom.builder()
+                .id(roomId)
+                .roomCode("JAM-PRIV88")
+                .name("Invite Only")
+                .hostId(hostUserId)
+                .visibility(RoomVisibility.PRIVATE)
+                .status(RoomStatus.ACTIVE)
+                .maxParticipants(10)
+                .build();
+
+        UUID intruderUserId = UUID.randomUUID();
+        when(roomRepository.findByRoomCodeForUpdate("JAM-PRIV88")).thenReturn(Optional.of(privateRoom));
+        when(participantRepository.findByRoomIdAndUserIdAndLeftAtIsNull(roomId, intruderUserId))
+                .thenReturn(Optional.empty());
+
+        JamSyncUserPrincipal intruderPrincipal = new JamSyncUserPrincipal(
+                intruderUserId, null, "Intruder", UserRole.LISTENER, false, "jti-intr", Instant.now().plusSeconds(600));
+
+        assertThrows(ForbiddenException.class, () ->
+                participantService.joinRoom(new JoinRoomRequest("JAM-PRIV88", null, null), intruderPrincipal));
+
+        assertThrows(ForbiddenException.class, () ->
+                participantService.joinRoom(new JoinRoomRequest("JAM-PRIV88", null, "Anon"), null));
+        verify(authService, never()).createGuestSession(any());
     }
 }

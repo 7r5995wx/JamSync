@@ -1,9 +1,18 @@
 package com.jamsync.websocket;
 
 import com.jamsync.auth.repository.InMemoryTokenRevocationStore;
-import com.jamsync.auth.security.JwtTokenProvider;
 import com.jamsync.auth.security.JamSyncUserPrincipal;
+import com.jamsync.auth.security.JwtTokenProvider;
+import com.jamsync.common.exception.ForbiddenException;
 import com.jamsync.common.exception.UnauthorizedException;
+import com.jamsync.participant.entity.ConnectionStatus;
+import com.jamsync.participant.entity.ParticipantRole;
+import com.jamsync.participant.entity.RoomParticipant;
+import com.jamsync.participant.repository.RoomParticipantRepository;
+import com.jamsync.room.entity.ListeningRoom;
+import com.jamsync.room.entity.RoomStatus;
+import com.jamsync.room.entity.RoomVisibility;
+import com.jamsync.room.repository.ListeningRoomRepository;
 import com.jamsync.user.entity.UserRole;
 import com.jamsync.websocket.interceptor.WebSocketAuthChannelInterceptor;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,15 +26,21 @@ import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class WebSocketAuthChannelInterceptorTest {
 
     private JwtTokenProvider jwtTokenProvider;
     private InMemoryTokenRevocationStore revocationStore;
+    private ListeningRoomRepository roomRepository;
+    private RoomParticipantRepository participantRepository;
     private WebSocketAuthChannelInterceptor interceptor;
     private MessageChannel channel;
 
@@ -39,7 +54,9 @@ class WebSocketAuthChannelInterceptorTest {
                 new ObjectMapper(),
                 revocationStore
         );
-        interceptor = new WebSocketAuthChannelInterceptor(jwtTokenProvider);
+        roomRepository = mock(ListeningRoomRepository.class);
+        participantRepository = mock(RoomParticipantRepository.class);
+        interceptor = new WebSocketAuthChannelInterceptor(jwtTokenProvider, roomRepository, participantRepository);
         channel = mock(MessageChannel.class);
     }
 
@@ -73,7 +90,7 @@ class WebSocketAuthChannelInterceptorTest {
     void connectWithRevokedTokenShouldThrowUnauthorized() {
         JwtTokenProvider.GeneratedToken generated = jwtTokenProvider.generateUserToken(
                 UUID.randomUUID(), "revoked_user", UserRole.HOST);
-        revocationStore.revokeToken(generated.jti(), java.time.Duration.ofMinutes(10));
+        revocationStore.revokeToken(generated.jti(), Duration.ofMinutes(10));
 
         StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.CONNECT);
         accessor.setNativeHeader(HttpHeaders.AUTHORIZATION, "Bearer " + generated.token());
@@ -93,5 +110,103 @@ class WebSocketAuthChannelInterceptorTest {
         sendAccessor.setDestination("/app/rooms/JAM-123456/vibe");
         Message<?> sendMsg = MessageBuilder.createMessage(new byte[0], sendAccessor.getMessageHeaders());
         assertThrows(UnauthorizedException.class, () -> interceptor.preSend(sendMsg, channel));
+    }
+
+    @Test
+    void privateRoomSubscribeShouldDenyNonMemberAndAllowMember() {
+        UUID roomId = UUID.randomUUID();
+        UUID hostId = UUID.randomUUID();
+        UUID outsiderId = UUID.randomUUID();
+        UUID memberId = UUID.randomUUID();
+        ListeningRoom privateRoom = ListeningRoom.builder()
+                .id(roomId).roomCode("JAM-PRIV01").name("VIP")
+                .hostId(hostId).visibility(RoomVisibility.PRIVATE)
+                .status(RoomStatus.ACTIVE).maxParticipants(10).build();
+        when(roomRepository.findByRoomCodeIgnoreCase("JAM-PRIV01")).thenReturn(Optional.of(privateRoom));
+        when(participantRepository.findByRoomIdAndUserIdAndLeftAtIsNull(roomId, outsiderId))
+                .thenReturn(Optional.empty());
+        when(participantRepository.findByRoomIdAndUserIdAndLeftAtIsNull(roomId, memberId))
+                .thenReturn(Optional.of(RoomParticipant.builder()
+                        .id(UUID.randomUUID()).roomId(roomId).userId(memberId)
+                        .displayName("Member").role(ParticipantRole.LISTENER)
+                        .joinedAt(Instant.now()).connectionStatus(ConnectionStatus.CONNECTED).build()));
+
+        UsernamePasswordAuthenticationToken outsiderAuth = authForUser(outsiderId, "outsider", UserRole.LISTENER);
+        StompHeaderAccessor deniedAcc = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        deniedAcc.setUser(outsiderAuth);
+        deniedAcc.setDestination("/topic/rooms/JAM-PRIV01");
+        assertThrows(ForbiddenException.class,
+                () -> interceptor.preSend(MessageBuilder.createMessage(new byte[0], deniedAcc.getMessageHeaders()), channel));
+
+        // Wildcard subscriptions must always be denied
+        StompHeaderAccessor wildcardAcc = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        wildcardAcc.setUser(outsiderAuth);
+        wildcardAcc.setDestination("/topic/rooms/*");
+        assertThrows(ForbiddenException.class,
+                () -> interceptor.preSend(MessageBuilder.createMessage(new byte[0], wildcardAcc.getMessageHeaders()), channel));
+
+        UsernamePasswordAuthenticationToken memberAuth = authForUser(memberId, "member", UserRole.LISTENER);
+        StompHeaderAccessor allowedAcc = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        allowedAcc.setUser(memberAuth);
+        allowedAcc.setDestination("/topic/rooms/JAM-PRIV01");
+        assertNotNull(interceptor.preSend(MessageBuilder.createMessage(new byte[0], allowedAcc.getMessageHeaders()), channel));
+    }
+
+    @Test
+    void sendVibeShouldDenyNonMembersEndedRoomsAndRevokedSessions() {
+        UUID roomId = UUID.randomUUID();
+        UUID outsiderId = UUID.randomUUID();
+        UUID memberId = UUID.randomUUID();
+        ListeningRoom publicRoom = ListeningRoom.builder()
+                .id(roomId).roomCode("JAM-PUB001").name("Open Room")
+                .hostId(UUID.randomUUID()).visibility(RoomVisibility.PUBLIC)
+                .status(RoomStatus.ACTIVE).maxParticipants(10).build();
+        when(roomRepository.findByRoomCodeIgnoreCase("JAM-PUB001")).thenReturn(Optional.of(publicRoom));
+        when(participantRepository.findByRoomIdAndUserIdAndLeftAtIsNull(roomId, outsiderId))
+                .thenReturn(Optional.empty());
+        when(participantRepository.findByRoomIdAndUserIdAndLeftAtIsNull(roomId, memberId))
+                .thenReturn(Optional.of(RoomParticipant.builder()
+                        .id(UUID.randomUUID()).roomId(roomId).userId(memberId)
+                        .displayName("Member").role(ParticipantRole.LISTENER)
+                        .joinedAt(Instant.now()).connectionStatus(ConnectionStatus.CONNECTED).build()));
+
+        UsernamePasswordAuthenticationToken outsiderAuth = authForUser(outsiderId, "outsider", UserRole.LISTENER);
+        StompHeaderAccessor outsiderSend = StompHeaderAccessor.create(StompCommand.SEND);
+        outsiderSend.setUser(outsiderAuth);
+        outsiderSend.setDestination("/app/rooms/JAM-PUB001/vibe");
+        assertThrows(ForbiddenException.class,
+                () -> interceptor.preSend(MessageBuilder.createMessage(new byte[0], outsiderSend.getMessageHeaders()), channel));
+
+        // Active member can send, until their JWT is revoked (logout)
+        JwtTokenProvider.GeneratedToken memberToken = jwtTokenProvider.generateUserToken(memberId, "member", UserRole.LISTENER);
+        JamSyncUserPrincipal memberPrincipal = jwtTokenProvider.parseAndValidate(memberToken.token()).orElseThrow();
+        UsernamePasswordAuthenticationToken memberAuth = new UsernamePasswordAuthenticationToken(
+                memberPrincipal, memberToken.token(), memberPrincipal.getAuthorities());
+
+        StompHeaderAccessor memberSend = StompHeaderAccessor.create(StompCommand.SEND);
+        memberSend.setUser(memberAuth);
+        memberSend.setDestination("/app/rooms/JAM-PUB001/vibe");
+        assertNotNull(interceptor.preSend(MessageBuilder.createMessage(new byte[0], memberSend.getMessageHeaders()), channel));
+
+        revocationStore.revokeToken(memberToken.jti(), Duration.ofMinutes(10));
+        StompHeaderAccessor revokedSend = StompHeaderAccessor.create(StompCommand.SEND);
+        revokedSend.setUser(memberAuth);
+        revokedSend.setDestination("/app/rooms/JAM-PUB001/vibe");
+        assertThrows(UnauthorizedException.class,
+                () -> interceptor.preSend(MessageBuilder.createMessage(new byte[0], revokedSend.getMessageHeaders()), channel));
+
+        publicRoom.setStatus(RoomStatus.ENDED);
+        UsernamePasswordAuthenticationToken otherMember = authForUser(memberId, "member", UserRole.LISTENER);
+        StompHeaderAccessor endedSend = StompHeaderAccessor.create(StompCommand.SEND);
+        endedSend.setUser(otherMember);
+        endedSend.setDestination("/app/rooms/JAM-PUB001/vibe");
+        assertThrows(ForbiddenException.class,
+                () -> interceptor.preSend(MessageBuilder.createMessage(new byte[0], endedSend.getMessageHeaders()), channel));
+    }
+
+    private UsernamePasswordAuthenticationToken authForUser(UUID userId, String username, UserRole role) {
+        JwtTokenProvider.GeneratedToken generated = jwtTokenProvider.generateUserToken(userId, username, role);
+        JamSyncUserPrincipal principal = jwtTokenProvider.parseAndValidate(generated.token()).orElseThrow();
+        return new UsernamePasswordAuthenticationToken(principal, generated.token(), principal.getAuthorities());
     }
 }

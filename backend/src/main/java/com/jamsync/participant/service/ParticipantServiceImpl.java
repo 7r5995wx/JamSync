@@ -25,6 +25,7 @@ import com.jamsync.room.entity.RoomVisibility;
 import com.jamsync.room.mapper.RoomMapper;
 import com.jamsync.room.repository.ListeningRoomRepository;
 import com.jamsync.room.repository.RoomInvitationRepository;
+import com.jamsync.room.service.RoomAccessPolicy;
 import com.jamsync.user.entity.User;
 import com.jamsync.user.entity.UserRole;
 import com.jamsync.user.repository.UserRepository;
@@ -60,14 +61,28 @@ public class ParticipantServiceImpl implements ParticipantService {
     @Override
     @Transactional
     public JoinRoomResponse joinRoom(JoinRoomRequest request, JamSyncUserPrincipal principal) {
+        boolean joinedViaInvitation = request.invitationToken() != null && !request.invitationToken().isBlank();
         ListeningRoom room = resolveTargetRoomForUpdate(request);
         if (room.getStatus() == RoomStatus.ENDED) {
             throw new InvalidRoomStateException("This listening party has already ended");
         }
 
+        UUID existingUserId = (principal != null && !principal.guest()) ? principal.userId() : null;
+        String existingGuestId = (principal != null && principal.guest()) ? principal.guestSessionId() : null;
+        Optional<RoomParticipant> existingActive = RoomAccessPolicy.findActiveParticipant(participantRepository, room.getId(), principal);
+
+        if (room.getVisibility() == RoomVisibility.PRIVATE && !joinedViaInvitation) {
+            boolean isHostOrAdmin = RoomAccessPolicy.isRoomHost(room, principal) || RoomAccessPolicy.isAdmin(principal);
+            if (!isHostOrAdmin && existingActive.isEmpty()) {
+                log.warn("Blocked unauthorized private room join by roomCode roomCode={} authenticated={}",
+                        room.getRoomCode(), principal != null);
+                throw new ForbiddenException("This room is private. A valid invitation link is required to join.");
+            }
+        }
+
         AuthResponse generatedGuestAuth = null;
-        UUID userId = null;
-        String guestSessionId = null;
+        UUID userId = existingUserId;
+        String guestSessionId = existingGuestId;
         String resolvedDisplayName;
 
         if (principal == null) {
@@ -77,17 +92,9 @@ public class ParticipantServiceImpl implements ParticipantService {
             generatedGuestAuth = authService.createGuestSession(new GuestTokenRequest(request.displayName().trim()));
             guestSessionId = generatedGuestAuth.guestSessionId();
             resolvedDisplayName = generatedGuestAuth.displayName();
-        } else if (principal.guest()) {
-            guestSessionId = principal.guestSessionId();
-            resolvedDisplayName = resolveDisplayName(request.displayName(), principal.username());
         } else {
-            userId = principal.userId();
             resolvedDisplayName = resolveDisplayName(request.displayName(), principal.username());
         }
-
-        Optional<RoomParticipant> existingActive = userId != null
-                ? participantRepository.findByRoomIdAndUserIdAndLeftAtIsNull(room.getId(), userId)
-                : participantRepository.findByRoomIdAndGuestSessionIdAndLeftAtIsNull(room.getId(), guestSessionId);
 
         if (existingActive.isPresent()) {
             RoomParticipant existing = existingActive.get();
@@ -372,8 +379,13 @@ public class ParticipantServiceImpl implements ParticipantService {
             if (invitation.getExpiresAt().isBefore(Instant.now())) {
                 throw new BadRequestException("INVITATION_EXPIRED", "This invitation link has expired");
             }
-            return roomRepository.findByIdForUpdate(invitation.getRoomId())
+            ListeningRoom invitedRoom = roomRepository.findByIdForUpdate(invitation.getRoomId())
                     .orElseThrow(() -> new ResourceNotFoundException("Listening room not found"));
+            if (request.roomCode() != null && !request.roomCode().isBlank()
+                    && !invitedRoom.getRoomCode().equalsIgnoreCase(request.roomCode().trim())) {
+                throw new BadRequestException("INVITATION_ROOM_MISMATCH", "Invitation link does not match the specified room");
+            }
+            return invitedRoom;
         }
 
         if (request.roomCode() != null && !request.roomCode().isBlank()) {
@@ -385,29 +397,11 @@ public class ParticipantServiceImpl implements ParticipantService {
     }
 
     private Optional<RoomParticipant> findActiveParticipant(UUID roomId, JamSyncUserPrincipal principal) {
-        if (principal == null) {
-            return Optional.empty();
-        }
-        if (!principal.guest() && principal.userId() != null) {
-            return participantRepository.findByRoomIdAndUserIdAndLeftAtIsNull(roomId, principal.userId());
-        }
-        if (principal.guestSessionId() != null) {
-            return participantRepository.findByRoomIdAndGuestSessionIdAndLeftAtIsNull(roomId, principal.guestSessionId());
-        }
-        return Optional.empty();
+        return RoomAccessPolicy.findActiveParticipant(participantRepository, roomId, principal);
     }
 
     private boolean hasAccess(ListeningRoom room, JamSyncUserPrincipal principal) {
-        if (principal == null) {
-            return false;
-        }
-        if (principal.role() == UserRole.ADMIN) {
-            return true;
-        }
-        if (!principal.guest() && room.getHostId().equals(principal.userId())) {
-            return true;
-        }
-        return findActiveParticipant(room.getId(), principal).isPresent();
+        return RoomAccessPolicy.hasRoomAccess(participantRepository, room, principal);
     }
 
     private void requireHostOrAdmin(ListeningRoom room, JamSyncUserPrincipal principal) {

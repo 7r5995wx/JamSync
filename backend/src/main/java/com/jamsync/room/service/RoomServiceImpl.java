@@ -327,19 +327,7 @@ public class RoomServiceImpl implements RoomService {
     }
 
     private boolean hasRoomAccess(ListeningRoom room, JamSyncUserPrincipal principal) {
-        if (principal.role() == UserRole.ADMIN) {
-            return true;
-        }
-        if (!principal.guest() && principal.userId() != null) {
-            if (room.getHostId().equals(principal.userId())) {
-                return true;
-            }
-            return participantRepository.findByRoomIdAndUserIdAndLeftAtIsNull(room.getId(), principal.userId()).isPresent();
-        }
-        if (principal.guestSessionId() != null) {
-            return participantRepository.findByRoomIdAndGuestSessionIdAndLeftAtIsNull(room.getId(), principal.guestSessionId()).isPresent();
-        }
-        return false;
+        return RoomAccessPolicy.hasRoomAccess(participantRepository, room, principal);
     }
 
     private void requireNotEnded(ListeningRoom room) {
