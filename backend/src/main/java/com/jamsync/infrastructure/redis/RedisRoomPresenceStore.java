@@ -1,6 +1,9 @@
 package com.jamsync.infrastructure.redis;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -13,6 +16,7 @@ import java.util.UUID;
 @ConditionalOnProperty(name = "jamsync.redis.enabled", havingValue = "true")
 public class RedisRoomPresenceStore implements RoomPresenceStore {
 
+    private static final Logger log = LoggerFactory.getLogger(RedisRoomPresenceStore.class);
     private static final String PRESENCE_PREFIX = "jamsync:room:presence:";
     private static final String BROADCAST_PREFIX = "jamsync:room:broadcast:";
     private static final Duration STATE_TTL = Duration.ofHours(12);
@@ -25,55 +29,121 @@ public class RedisRoomPresenceStore implements RoomPresenceStore {
 
     @Override
     public void markParticipantOnline(UUID roomId, UUID participantId, String displayName) {
-        String key = PRESENCE_PREFIX + roomId;
-        redisTemplate.opsForHash().put(key, participantId.toString(), displayName);
-        redisTemplate.expire(key, STATE_TTL);
+        try {
+            String key = PRESENCE_PREFIX + roomId;
+            redisTemplate.opsForHash().put(key, participantId.toString(), displayName);
+            redisTemplate.expire(key, STATE_TTL);
+        } catch (DataAccessException ex) {
+            log.error("Redis failure marking participant online roomId={} participantId={}", roomId, participantId, ex);
+            throw ex;
+        }
     }
 
     @Override
     public void markParticipantOffline(UUID roomId, UUID participantId) {
-        redisTemplate.opsForHash().delete(PRESENCE_PREFIX + roomId, participantId.toString());
+        try {
+            redisTemplate.opsForHash().delete(PRESENCE_PREFIX + roomId, participantId.toString());
+        } catch (DataAccessException ex) {
+            log.error("Redis failure marking participant offline roomId={} participantId={}", roomId, participantId, ex);
+            throw ex;
+        }
     }
 
     @Override
     public long countOnlineParticipants(UUID roomId) {
-        Long size = redisTemplate.opsForHash().size(PRESENCE_PREFIX + roomId);
-        return size != null ? size : 0L;
+        try {
+            Long size = redisTemplate.opsForHash().size(PRESENCE_PREFIX + roomId);
+            return size != null ? size : 0L;
+        } catch (DataAccessException ex) {
+            log.error("Redis failure counting online participants roomId={}", roomId, ex);
+            throw ex;
+        }
     }
 
     @Override
     public void clearRoomPresence(UUID roomId) {
-        redisTemplate.delete(PRESENCE_PREFIX + roomId);
+        try {
+            redisTemplate.delete(PRESENCE_PREFIX + roomId);
+        } catch (DataAccessException ex) {
+            log.error("Redis failure clearing room presence roomId={}", roomId, ex);
+            throw ex;
+        }
     }
 
     @Override
     public void setBroadcastState(UUID roomId, BroadcastState state) {
-        String key = BROADCAST_PREFIX + roomId;
-        redisTemplate.opsForHash().putAll(key, state.toMap());
-        redisTemplate.expire(key, STATE_TTL);
+        try {
+            String key = BROADCAST_PREFIX + roomId;
+            redisTemplate.opsForHash().putAll(key, state.toMap());
+            redisTemplate.expire(key, STATE_TTL);
+        } catch (DataAccessException ex) {
+            log.error("Redis failure writing broadcast state roomId={}", roomId, ex);
+            throw ex;
+        }
     }
 
     @Override
     public Optional<BroadcastState> getBroadcastState(UUID roomId) {
-        Map<Object, Object> entries = redisTemplate.opsForHash().entries(BROADCAST_PREFIX + roomId);
-        if (entries.isEmpty()) {
+        Map<Object, Object> entries;
+        try {
+            entries = redisTemplate.opsForHash().entries(BROADCAST_PREFIX + roomId);
+        } catch (DataAccessException ex) {
+            log.error("Redis failure reading broadcast state roomId={}", roomId, ex);
+            throw ex;
+        }
+
+        if (entries == null || entries.isEmpty()) {
             return Optional.empty();
         }
-        String participantStr = (String) entries.get("broadcasterParticipantId");
-        UUID participantId = (participantStr != null && !participantStr.isBlank())
-                ? UUID.fromString(participantStr) : null;
+        String participantStr = asString(entries.get("broadcasterParticipantId"));
+        UUID participantId = parseUuidSafely(roomId, participantStr);
+        long updatedAtEpochMs = parseLongSafely(roomId, asString(entries.get("updatedAtEpochMs")));
+
         return Optional.of(new BroadcastState(
-                Boolean.parseBoolean((String) entries.getOrDefault("broadcasting", "false")),
+                Boolean.parseBoolean(asString(entries.get("broadcasting"))),
                 participantId,
-                (String) entries.getOrDefault("broadcasterName", ""),
-                (String) entries.getOrDefault("sourceType", ""),
-                (String) entries.getOrDefault("sourceLabel", ""),
-                Long.parseLong((String) entries.getOrDefault("updatedAtEpochMs", "0"))
+                asString(entries.get("broadcasterName")),
+                asString(entries.get("sourceType")),
+                asString(entries.get("sourceLabel")),
+                updatedAtEpochMs
         ));
     }
 
     @Override
     public void clearBroadcastState(UUID roomId) {
-        redisTemplate.delete(BROADCAST_PREFIX + roomId);
+        try {
+            redisTemplate.delete(BROADCAST_PREFIX + roomId);
+        } catch (DataAccessException ex) {
+            log.error("Redis failure clearing broadcast state roomId={}", roomId, ex);
+            throw ex;
+        }
+    }
+
+    private String asString(Object value) {
+        return value != null ? value.toString() : "";
+    }
+
+    private UUID parseUuidSafely(UUID roomId, String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(raw);
+        } catch (IllegalArgumentException ex) {
+            log.warn("Ignoring malformed broadcasterParticipantId in Redis hash roomId={}", roomId);
+            return null;
+        }
+    }
+
+    private long parseLongSafely(UUID roomId, String raw) {
+        if (raw == null || raw.isBlank()) {
+            return 0L;
+        }
+        try {
+            return Long.parseLong(raw);
+        } catch (NumberFormatException ex) {
+            log.warn("Ignoring malformed updatedAtEpochMs in Redis hash roomId={}", roomId);
+            return 0L;
+        }
     }
 }

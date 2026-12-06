@@ -36,11 +36,19 @@ public interface RoomParticipantRepository extends JpaRepository<RoomParticipant
 
     boolean existsByRoomIdAndGuestSessionIdAndConnectionStatus(UUID roomId, String guestSessionId, ConnectionStatus connectionStatus);
 
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE RoomParticipant p SET p.leftAt = :leftAt, p.connectionStatus = :status " +
            "WHERE p.roomId = :roomId AND p.leftAt IS NULL")
     int markAllLeftByRoomId(
             @Param("roomId") UUID roomId,
+            @Param("leftAt") Instant leftAt,
+            @Param("status") ConnectionStatus status);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE RoomParticipant p SET p.leftAt = :leftAt, p.connectionStatus = :status " +
+           "WHERE p.roomId IN :roomIds AND p.leftAt IS NULL")
+    int markAllLeftByRoomIds(
+            @Param("roomIds") Collection<UUID> roomIds,
             @Param("leftAt") Instant leftAt,
             @Param("status") ConnectionStatus status);
 }

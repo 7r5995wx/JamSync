@@ -17,7 +17,7 @@ public interface RoomInvitationRepository extends JpaRepository<RoomInvitation, 
 
     List<RoomInvitation> findByRoomIdAndExpiresAtAfterOrderByCreatedAtDesc(UUID roomId, Instant now);
 
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM RoomInvitation i WHERE i.expiresAt < :cutoff")
     int deleteExpiredInvitations(@Param("cutoff") Instant cutoff);
 }

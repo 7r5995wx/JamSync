@@ -35,7 +35,12 @@ public interface ListeningRoomRepository extends JpaRepository<ListeningRoom, UU
     List<ListeningRoom> findByHostIdAndStatusInOrderByCreatedAtDesc(
             UUID hostId, List<RoomStatus> statuses);
 
-    @Modifying
+    @Query("SELECT r.id FROM ListeningRoom r WHERE r.status = :status AND r.createdAt < :cutoff")
+    List<UUID> findIdsByStatusAndCreatedAtBefore(
+            @Param("status") RoomStatus status,
+            @Param("cutoff") Instant cutoff);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE ListeningRoom r SET r.status = :endedStatus, r.endedAt = :now " +
            "WHERE r.status = :createdStatus AND r.createdAt < :cutoff")
     int endStaleCreatedRooms(

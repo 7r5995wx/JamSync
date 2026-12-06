@@ -35,8 +35,8 @@ jobs:
           java-version: "21"
           cache: maven
 
-      - name: Run Spring Boot unit and integration tests
-        run: cd backend && ./mvnw -B test
+      - name: Run Spring Boot unit and integration tests (Surefire + Failsafe Testcontainers)
+        run: cd backend && ./mvnw -B verify
 
   frontend:
     name: Frontend (Node 20 + Next.js)

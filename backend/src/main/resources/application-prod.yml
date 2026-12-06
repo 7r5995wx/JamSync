@@ -5,11 +5,17 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME:${PGUSER}}
     password: ${SPRING_DATASOURCE_PASSWORD:${PGPASSWORD}}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
+      minimum-idle: ${DB_POOL_MIN_IDLE:2}
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:5000}
+      validation-timeout: 3000
   jpa:
     hibernate:
       ddl-auto: validate
   flyway:
     enabled: true
+    validate-on-migrate: true
     locations: classpath:db/migration
   data:
     redis:
@@ -17,6 +23,7 @@ spring:
       port: ${SPRING_DATA_REDIS_PORT:${REDISPORT:6379}}
       username: ${SPRING_DATA_REDIS_USERNAME:${REDISUSER:default}}
       password: ${SPRING_DATA_REDIS_PASSWORD:${REDISPASSWORD:}}
+      timeout: 3s
       ssl:
         enabled: ${SPRING_DATA_REDIS_SSL:false}
 

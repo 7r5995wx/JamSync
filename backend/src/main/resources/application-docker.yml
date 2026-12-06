@@ -5,17 +5,23 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME:jamsync}
     password: ${SPRING_DATASOURCE_PASSWORD:jamsync_dev_password}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 5000
+      validation-timeout: 3000
   jpa:
     hibernate:
       ddl-auto: validate
   flyway:
     enabled: true
+    validate-on-migrate: true
     locations: classpath:db/migration
   data:
     redis:
       host: ${SPRING_DATA_REDIS_HOST:redis}
       port: ${SPRING_DATA_REDIS_PORT:6379}
       password: ${SPRING_DATA_REDIS_PASSWORD:}
+      timeout: 3s
 
 jamsync:
   redis:
