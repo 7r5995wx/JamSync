@@ -14,6 +14,13 @@ import {
   connectToLiveKitRoom,
   publishAudioTrackSafely,
 } from "../src/lib/livekit";
+import {
+  attachRemoteStreamToAudio,
+  detachAudioElement,
+  syncAudioElementSettings,
+  unlockAudioPlayback,
+  type PlaybackAudioElement,
+} from "../src/lib/audioPlayback";
 import type { RealtimeConnectionState, StreamingTokenResponse } from "../src/types/jamsync";
 
 // Minimal MediaStream polyfill for Node unit test environment
@@ -34,12 +41,16 @@ if (typeof (globalThis as unknown as { MediaStream?: unknown }).MediaStream === 
   (globalThis as unknown as { MediaStream: unknown }).MediaStream = FakeMediaStream;
 }
 
-function createFakeTrack(kind: "audio" | "video", label = "Spotify Tab Audio") {
+function createFakeTrack(
+  kind: "audio" | "video",
+  label = "Spotify Tab Audio",
+  readyState: MediaStreamTrackState = "live"
+) {
   let stopped = false;
   const track = {
     kind,
     label,
-    readyState: "live" as MediaStreamTrackState,
+    readyState,
     onended: null as (() => void) | null,
     onmute: null as (() => void) | null,
     onunmute: null as (() => void) | null,
@@ -395,4 +406,127 @@ test("connectToLiveKitRoom omits rtcConfig override when iceServers is empty for
 
   assert.equal(cloudRoom.connectCalls.length, 1);
   assert.equal(cloudRoom.connectCalls[0].options, undefined);
+});
+
+test("captureDeviceAudioForBroadcast requests stereo 48kHz audio without DSP and rejects pre-ended tracks cleanly", async () => {
+  let capturedConstraints: DisplayMediaStreamOptions | undefined;
+  const endedAudioTrack = createFakeTrack("audio", "Closed Tab", "ended");
+
+  await assert.rejects(
+    () =>
+      captureDeviceAudioForBroadcast({
+        mediaDevices: {
+          getDisplayMedia: async (constraints) => {
+            capturedConstraints = constraints;
+            return new FakeMediaStream([endedAudioTrack]) as unknown as MediaStream;
+          },
+        },
+      }),
+    (err: unknown) => {
+      assert.ok(err instanceof AudioCaptureError);
+      assert.equal(err.code, "TRACK_ENDED");
+      assert.equal(endedAudioTrack.isStopped(), true);
+      return true;
+    }
+  );
+
+  assert.equal(capturedConstraints?.video, true);
+  assert.deepEqual(capturedConstraints?.audio, {
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+    channelCount: 2,
+    sampleRate: 48000,
+  });
+});
+
+test("connectToLiveKitRoom ignores video tracks, replaces old audio SID cleanly, and propagates MediaDevicesError", async () => {
+  const fakeRoom = new FakeRoom();
+  const track1 = Object.create(RemoteAudioTrack.prototype) as RemoteAudioTrack;
+  Object.defineProperty(track1, "kind", { value: Track.Kind.Audio });
+  Object.defineProperty(track1, "sid", { value: "sid-1" });
+  Object.defineProperty(track1, "mediaStreamTrack", { value: createFakeTrack("audio", "Tab 1") });
+
+  const track2 = Object.create(RemoteAudioTrack.prototype) as RemoteAudioTrack;
+  Object.defineProperty(track2, "kind", { value: Track.Kind.Audio });
+  Object.defineProperty(track2, "sid", { value: "sid-2" });
+  Object.defineProperty(track2, "mediaStreamTrack", { value: createFakeTrack("audio", "Tab 2") });
+
+  const videoTrack = { kind: Track.Kind.Video, sid: "vid-1" };
+
+  const subscribedSids: string[] = [];
+  let unsubscribedCount = 0;
+  const states: RealtimeConnectionState[] = [];
+
+  await connectToLiveKitRoom(
+    sampleToken,
+    {
+      onRemoteAudioSubscribed: (_t, _s, sid) => subscribedSids.push(sid),
+      onRemoteAudioUnsubscribed: () => {
+        unsubscribedCount += 1;
+      },
+      onConnectionStateChanged: (s) => states.push(s),
+    },
+    () => fakeRoom as unknown as Room
+  );
+
+  fakeRoom.emit(RoomEvent.TrackSubscribed, videoTrack, { trackSid: "vid-1" });
+  assert.deepEqual(subscribedSids, []);
+
+  fakeRoom.emit(RoomEvent.TrackSubscribed, track1, { trackSid: "sid-1", isMuted: false });
+  fakeRoom.emit(RoomEvent.TrackSubscribed, track2, { trackSid: "sid-2", isMuted: false });
+  // Stale unsubscribe for sid-1 must not tear down active sid-2
+  fakeRoom.emit(RoomEvent.TrackUnsubscribed, track1, { trackSid: "sid-1" });
+
+  assert.deepEqual(subscribedSids, ["sid-1", "sid-2"]);
+  assert.equal(unsubscribedCount, 0);
+
+  fakeRoom.emit(RoomEvent.MediaDevicesError, new Error("Device busy"));
+  assert.equal(states.at(-1), "failed");
+});
+
+test("audioPlayback helpers handle volume clamping, autoplay blocking, user-gesture unlock, and cleanup", async () => {
+  let playShouldFail = true;
+  let paused = false;
+  const fakeAudio: PlaybackAudioElement = {
+    srcObject: null,
+    volume: 1,
+    muted: false,
+    async play() {
+      if (playShouldFail) {
+        throw new Error("NotAllowedError");
+      }
+      paused = false;
+    },
+    pause() {
+      paused = true;
+    },
+  };
+
+  const stream = new FakeMediaStream([createFakeTrack("audio", "YouTube")]) as unknown as MediaStream;
+  const initialResult = await attachRemoteStreamToAudio(fakeAudio, stream, { volume: 1.4, muted: false });
+  assert.equal(initialResult.autoplayBlocked, true);
+  assert.equal(fakeAudio.volume, 1);
+  assert.equal(fakeAudio.srcObject, stream);
+
+  let resumedRoomAudio = 0;
+  playShouldFail = false;
+  const unlockedResult = await unlockAudioPlayback(
+    fakeAudio,
+    async () => {
+      resumedRoomAudio += 1;
+    },
+    { volume: 0.4, muted: false }
+  );
+  assert.equal(resumedRoomAudio, 1);
+  assert.equal(unlockedResult.autoplayBlocked, false);
+  assert.equal(fakeAudio.volume, 0.4);
+
+  syncAudioElementSettings(fakeAudio, { volume: 0.7, muted: true });
+  assert.equal(fakeAudio.muted, true);
+  assert.equal(fakeAudio.volume, 0);
+
+  detachAudioElement(fakeAudio);
+  assert.equal(paused, true);
+  assert.equal(fakeAudio.srcObject, null);
 });

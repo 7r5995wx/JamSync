@@ -130,6 +130,20 @@ npm run build
 
 Integration tests in `JamSyncApiIntegrationTest` verify registration, login, guest invitation joining, duplicate participation prevention, role-based authorization (`403 Forbidden`), LiveKit token claims, host transfer, room lifecycle state machine (`409 Conflict` on invalid transitions), and JWT logout revocation. `PostgresTestcontainersIT` validates the Flyway PostgreSQL schema and partial unique indexes against a real PostgreSQL container when Docker is available.
 
+### GitHub Actions CI
+
+`.github/workflows/ci.yml` runs on pushes to `main` and development branches as well as pull requests targeting `main`:
+- **Backend**: Java 21 (Temurin) + Maven cache → `cd backend && ./mvnw -B test`
+- **Frontend**: Node.js 20 + npm cache (`frontend/package-lock.json`) → `npm ci`, `npm test`, `npx tsc --noEmit`, and `npm run build`
+
+### Two-Browser End-to-End Audio Verification (Manual)
+
+Automated CI tests mock `getDisplayMedia`, `HTMLAudioElement`, and LiveKit `Room` events; confirming genuine audible WebRTC audio requires two independent Chrome/Edge browser windows connected to Docker Compose (`docker compose up -d --build`) or production (Vercel + Railway + LiveKit Cloud):
+
+1. **Host (Chrome / Edge Window 1)**: Register/sign in, create a listening room, click **Start Listening Party**, open a YouTube/Spotify Web tab in the same browser, click **Share Browser Tab Audio**, choose that tab in the picker with **Share tab audio** checked, and confirm **TRANSMITTING LIVE**.
+2. **Listener (Chrome / Edge Incognito Window 2)**: Open the generated invitation link, join with a display name, and click **Enable Audio Playback** if the browser blocks autoplay.
+3. **Verify**: Host audio is audible with zero duplicate playback; volume slider and mute toggle work; a third listener joining late hears the active stream; clicking **Stop Sharing Audio** (or stopping via the browser bar) returns the listener UI to **Host stopped sharing**; and network reconnect does not attach duplicate `<audio>` streams.
+
 ---
 
 ## Production Deployment Architecture

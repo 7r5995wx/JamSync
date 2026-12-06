@@ -7,6 +7,6 @@
     "outDir": ".test-dist",
     "rootDir": "."
   },
-  "include": ["src/lib/livekit.ts", "src/types/jamsync.ts", "tests/**/*.ts"],
+  "include": ["src/lib/livekit.ts", "src/lib/audioPlayback.ts", "src/types/jamsync.ts", "tests/**/*.ts"],
   "exclude": ["node_modules", ".next", ".test-dist"]
 }

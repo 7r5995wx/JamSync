@@ -4,6 +4,7 @@ import com.jamsync.auth.security.JamSyncUserPrincipal;
 import com.jamsync.common.exception.ForbiddenException;
 import com.jamsync.infrastructure.redis.InMemoryRoomPresenceStore;
 import com.jamsync.infrastructure.redis.RoomPresenceStore;
+import com.jamsync.participant.entity.ConnectionStatus;
 import com.jamsync.participant.entity.ParticipantRole;
 import com.jamsync.participant.entity.RoomParticipant;
 import com.jamsync.participant.repository.RoomParticipantRepository;
@@ -21,6 +22,7 @@ import com.jamsync.room.service.RoomServiceImpl;
 import com.jamsync.user.entity.User;
 import com.jamsync.user.entity.UserRole;
 import com.jamsync.user.repository.UserRepository;
+import com.jamsync.websocket.event.RoomEventType;
 import com.jamsync.websocket.handler.RoomEventPublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -117,5 +119,70 @@ class RoomServiceImplTest {
 
         assertThrows(ForbiddenException.class, () -> roomService.startParty("JAM-998877", listenerPrincipal));
         verify(roomRepository, never()).save(any());
+    }
+
+    @Test
+    void endPartyShouldClearPresenceBroadcastAndResetWebsocketSequence() {
+        UUID roomId = UUID.randomUUID();
+        UUID hostId = UUID.randomUUID();
+        ListeningRoom room = ListeningRoom.builder()
+                .id(roomId)
+                .roomCode("JAM-END01")
+                .name("Closing Set")
+                .hostId(hostId)
+                .visibility(RoomVisibility.PUBLIC)
+                .status(RoomStatus.ACTIVE)
+                .maxParticipants(20)
+                .startedAt(Instant.now().minusSeconds(300))
+                .build();
+
+        presenceStore.markParticipantOnline(roomId, UUID.randomUUID(), "HostDJ");
+        presenceStore.setBroadcastState(roomId, new RoomPresenceStore.BroadcastState(
+                true, UUID.randomUUID(), "HostDJ", "BROWSER_TAB_AUDIO", "YouTube Tab", Instant.now().toEpochMilli()
+        ));
+
+        when(roomRepository.findByRoomCodeForUpdate("JAM-END01")).thenReturn(Optional.of(room));
+        when(roomRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(userRepository.findById(hostId)).thenReturn(Optional.of(
+                User.builder().id(hostId).username("HostDJ").email("host@jamsync.io").passwordHash("h").role(UserRole.HOST).build()
+        ));
+
+        JamSyncUserPrincipal hostPrincipal = new JamSyncUserPrincipal(
+                hostId, null, "HostDJ", UserRole.HOST, false, "jti-1", Instant.now().plusSeconds(600));
+
+        RoomDetailResponse ended = roomService.endParty("JAM-END01", hostPrincipal);
+
+        assertEquals(RoomStatus.ENDED, ended.room().status());
+        assertFalse(ended.room().broadcasting());
+        assertTrue(presenceStore.getBroadcastState(roomId).isEmpty());
+        assertEquals(0L, presenceStore.countOnlineParticipants(roomId));
+        verify(participantRepository).markAllLeftByRoomId(eq(roomId), any(Instant.class), eq(ConnectionStatus.LEFT));
+        verify(eventPublisher).publish(eq("JAM-END01"), eq(RoomEventType.ROOM_ENDED), eq("HostDJ"), any());
+        verify(eventPublisher).resetSequence("JAM-END01");
+    }
+
+    @Test
+    void nonMemberShouldNotViewPrivateRoomDetails() {
+        UUID roomId = UUID.randomUUID();
+        UUID hostId = UUID.randomUUID();
+        UUID outsiderId = UUID.randomUUID();
+        ListeningRoom room = ListeningRoom.builder()
+                .id(roomId)
+                .roomCode("JAM-PRIV1")
+                .name("Secret Session")
+                .hostId(hostId)
+                .visibility(RoomVisibility.PRIVATE)
+                .status(RoomStatus.ACTIVE)
+                .maxParticipants(10)
+                .build();
+
+        when(roomRepository.findByRoomCodeIgnoreCase("JAM-PRIV1")).thenReturn(Optional.of(room));
+        when(participantRepository.findByRoomIdAndUserIdAndLeftAtIsNull(roomId, outsiderId))
+                .thenReturn(Optional.empty());
+
+        JamSyncUserPrincipal outsider = new JamSyncUserPrincipal(
+                outsiderId, null, "Outsider", UserRole.LISTENER, false, "jti-2", Instant.now().plusSeconds(600));
+
+        assertThrows(ForbiddenException.class, () -> roomService.getRoomDetails("JAM-PRIV1", outsider));
     }
 }

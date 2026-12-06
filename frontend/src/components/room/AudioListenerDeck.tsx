@@ -6,6 +6,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { AudioVisualizer } from "@/components/room/AudioVisualizer";
+import {
+  attachRemoteStreamToAudio,
+  detachAudioElement,
+  syncAudioElementSettings,
+  unlockAudioPlayback,
+} from "@/lib/audioPlayback";
 import type { RealtimeConnectionState, RoomStatus } from "@/types/jamsync";
 
 interface AudioListenerDeckProps {
@@ -43,56 +49,43 @@ export function AudioListenerDeck({
   const [volume, setVolume] = useState(0.85);
   const [muted, setMuted] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const latestSettingsRef = useRef({ volume, muted });
+  latestSettingsRef.current = { volume, muted };
 
   // Attach/detach the single persistent <audio> element cleanly whenever remoteStream changes
   useEffect(() => {
     const audioEl = audioRef.current;
     if (!audioEl) return;
 
-    if (!remoteStream) {
-      audioEl.pause();
-      audioEl.srcObject = null;
-      setAutoplayBlocked(false);
-      return;
-    }
-
-    audioEl.volume = muted ? 0 : volume;
-    audioEl.muted = muted;
-    audioEl.srcObject = remoteStream;
-    audioEl
-      .play()
-      .then(() => {
-        setAutoplayBlocked(false);
-      })
-      .catch(() => {
-        setAutoplayBlocked(true);
-      });
+    let cancelled = false;
+    void attachRemoteStreamToAudio(audioEl, remoteStream, latestSettingsRef.current).then(
+      ({ autoplayBlocked: blocked }) => {
+        if (!cancelled) {
+          setAutoplayBlocked(blocked);
+        }
+      }
+    );
 
     return () => {
-      audioEl.pause();
-      audioEl.srcObject = null;
+      cancelled = true;
+      detachAudioElement(audioEl);
     };
   }, [remoteStream]);
 
   // Keep volume & mute synchronized without recreating srcObject
   useEffect(() => {
     if (audioRef.current) {
-      audioRef.current.volume = muted ? 0 : volume;
-      audioRef.current.muted = muted;
+      syncAudioElementSettings(audioRef.current, { volume, muted });
     }
   }, [volume, muted]);
 
   const handleClickToStartListening = async () => {
-    await onResumePlayback().catch(() => undefined);
-    if (!audioRef.current) return;
-    audioRef.current.volume = muted ? 0 : volume;
-    audioRef.current.muted = muted;
-    try {
-      await audioRef.current.play();
-      setAutoplayBlocked(false);
-    } catch {
-      setAutoplayBlocked(true);
-    }
+    const { autoplayBlocked: blocked } = await unlockAudioPlayback(
+      audioRef.current,
+      onResumePlayback,
+      { volume, muted }
+    );
+    setAutoplayBlocked(blocked);
   };
 
   const showClickToListen = Boolean(remoteStream) && (autoplayBlocked || !canPlaybackAudio);

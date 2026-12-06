@@ -25,17 +25,19 @@ import static org.mockito.Mockito.mock;
 class WebSocketAuthChannelInterceptorTest {
 
     private JwtTokenProvider jwtTokenProvider;
+    private InMemoryTokenRevocationStore revocationStore;
     private WebSocketAuthChannelInterceptor interceptor;
     private MessageChannel channel;
 
     @BeforeEach
     void setUp() {
+        revocationStore = new InMemoryTokenRevocationStore();
         jwtTokenProvider = new JwtTokenProvider(
                 "jamsync-ws-test-secret-key-at-least-32-bytes-long",
                 3600000L,
                 1800000L,
                 new ObjectMapper(),
-                new InMemoryTokenRevocationStore()
+                revocationStore
         );
         interceptor = new WebSocketAuthChannelInterceptor(jwtTokenProvider);
         channel = mock(MessageChannel.class);
@@ -65,5 +67,31 @@ class WebSocketAuthChannelInterceptorTest {
         Message<?> msg = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
 
         assertThrows(UnauthorizedException.class, () -> interceptor.preSend(msg, channel));
+    }
+
+    @Test
+    void connectWithRevokedTokenShouldThrowUnauthorized() {
+        JwtTokenProvider.GeneratedToken generated = jwtTokenProvider.generateUserToken(
+                UUID.randomUUID(), "revoked_user", UserRole.HOST);
+        revocationStore.revokeToken(generated.jti(), java.time.Duration.ofMinutes(10));
+
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.CONNECT);
+        accessor.setNativeHeader(HttpHeaders.AUTHORIZATION, "Bearer " + generated.token());
+        Message<?> msg = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+        assertThrows(UnauthorizedException.class, () -> interceptor.preSend(msg, channel));
+    }
+
+    @Test
+    void unauthenticatedSubscribeOrSendShouldThrowUnauthorized() {
+        StompHeaderAccessor subscribeAccessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        subscribeAccessor.setDestination("/topic/rooms/JAM-123456");
+        Message<?> subMsg = MessageBuilder.createMessage(new byte[0], subscribeAccessor.getMessageHeaders());
+        assertThrows(UnauthorizedException.class, () -> interceptor.preSend(subMsg, channel));
+
+        StompHeaderAccessor sendAccessor = StompHeaderAccessor.create(StompCommand.SEND);
+        sendAccessor.setDestination("/app/rooms/JAM-123456/vibe");
+        Message<?> sendMsg = MessageBuilder.createMessage(new byte[0], sendAccessor.getMessageHeaders());
+        assertThrows(UnauthorizedException.class, () -> interceptor.preSend(sendMsg, channel));
     }
 }

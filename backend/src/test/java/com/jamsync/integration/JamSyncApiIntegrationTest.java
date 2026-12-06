@@ -145,7 +145,7 @@ class JamSyncApiIntegrationTest {
                 .andExpect(jsonPath("$.data.canPublish").value(false))
                 .andExpect(jsonPath("$.data.canSubscribe").value(true));
 
-        // 10. Host updates broadcast state (simulated Spotify audio share) & listener cannot hijack broadcast
+        // 10. Host starts & stops browser-tab broadcast; listener cannot hijack or query falsely
         mockMvc.perform(post("/api/v1/streaming/rooms/" + roomCode + "/broadcast")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + guestToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -158,13 +158,32 @@ class JamSyncApiIntegrationTest {
                         .content("""
                                 {
                                   "broadcasting": true,
-                                  "sourceType": "BROWSER_SYSTEM_AUDIO",
-                                  "sourceLabel": "Spotify Desktop"
+                                  "sourceType": "BROWSER_TAB_AUDIO",
+                                  "sourceLabel": "YouTube Tab"
                                 }
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.broadcasting").value(true))
-                .andExpect(jsonPath("$.data.sourceLabel").value("Spotify Desktop"));
+                .andExpect(jsonPath("$.data.sourceType").value("BROWSER_TAB_AUDIO"))
+                .andExpect(jsonPath("$.data.sourceLabel").value("YouTube Tab"));
+
+        mockMvc.perform(get("/api/v1/streaming/rooms/" + roomCode + "/broadcast")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + guestToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.broadcasting").value(true))
+                .andExpect(jsonPath("$.data.sourceLabel").value("YouTube Tab"));
+
+        mockMvc.perform(post("/api/v1/streaming/rooms/" + roomCode + "/broadcast")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + hostToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"broadcasting\": false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.broadcasting").value(false));
+
+        mockMvc.perform(get("/api/v1/streaming/rooms/" + roomCode + "/broadcast")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + guestToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.broadcasting").value(false));
 
         // 10b. Host connection status transition (RECONNECTING -> CONNECTED) & actuator health check
         mockMvc.perform(patch("/api/v1/rooms/" + roomCode + "/connection-status")
