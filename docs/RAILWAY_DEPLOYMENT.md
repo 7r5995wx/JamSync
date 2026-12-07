@@ -111,7 +111,9 @@ See [docs/RAILWAY_POSTGRESQL.md](file:///Users/vishalkumar/Desktop/Projects/JamS
 
 ## 7. Redis Configuration
 
-- `application-prod.yml` reads `REDISHOST`, `REDISPORT`, `REDISUSER`, `REDISPASSWORD`, `timeout: 3s`, `ssl.enabled: ${SPRING_DATA_REDIS_SSL:false}` with `jamsync.redis.enabled: true`.
+See [docs/RAILWAY_REDIS.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/RAILWAY_REDIS.md) for the full provisioning, ACL/TLS, key inventory, persistence, and failure-handling guide.
+
+- `application-prod.yml` reads `REDISHOST`, `REDISPORT`, `REDISUSER`, `REDISPASSWORD`, `timeout: 3s`, `connect-timeout: 3s`, `ssl.enabled: ${SPRING_DATA_REDIS_SSL:false}` with `jamsync.redis.enabled: true`.
 - **Presence & Cleanup**: Presence/broadcast hashes carry 12h TTLs, batched `getBroadcastStates` pipelining for room listings, explicit deletion on `endParty()`, and scheduled cleanup via `RoomCleanupScheduler`.
 - **Fail-Closed Auth**: Token revocation (`RedisTokenRevocationStore`) rejects validation cleanly when Redis is unavailable rather than permitting potentially revoked tokens.
 

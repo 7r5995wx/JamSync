@@ -31,6 +31,8 @@ public class ProductionSecurityValidator implements InitializingBean {
     private final LiveKitConfig.LiveKitProperties liveKitProperties;
     private final String datasourceUrl;
     private final String redisHost;
+    private final int redisPort;
+    private final String redisPassword;
     private final List<String> allowedOrigins;
     private final String frontendBaseUrl;
     private final boolean validateInfraBindings;
@@ -39,7 +41,18 @@ public class ProductionSecurityValidator implements InitializingBean {
             String jwtSecret,
             LiveKitConfig.LiveKitProperties liveKitProperties
     ) {
-        this(jwtSecret, liveKitProperties, null, null, null, null, false);
+        this(jwtSecret, liveKitProperties, null, null, 6379, null, null, null, false);
+    }
+
+    public ProductionSecurityValidator(
+            String jwtSecret,
+            LiveKitConfig.LiveKitProperties liveKitProperties,
+            String datasourceUrl,
+            String redisHost,
+            List<String> allowedOrigins,
+            String frontendBaseUrl
+    ) {
+        this(jwtSecret, liveKitProperties, datasourceUrl, redisHost, 6379, "prod-redis-pass", allowedOrigins, frontendBaseUrl, true);
     }
 
     @Autowired
@@ -48,10 +61,12 @@ public class ProductionSecurityValidator implements InitializingBean {
             LiveKitConfig.LiveKitProperties liveKitProperties,
             @Value("${spring.datasource.url:}") String datasourceUrl,
             @Value("${spring.data.redis.host:}") String redisHost,
+            @Value("${spring.data.redis.port:6379}") int redisPort,
+            @Value("${spring.data.redis.password:}") String redisPassword,
             @Value("${jamsync.cors.allowed-origins:}") List<String> allowedOrigins,
             @Value("${jamsync.room.frontend-base-url:}") String frontendBaseUrl
     ) {
-        this(jwtSecret, liveKitProperties, datasourceUrl, redisHost, allowedOrigins, frontendBaseUrl, true);
+        this(jwtSecret, liveKitProperties, datasourceUrl, redisHost, redisPort, redisPassword, allowedOrigins, frontendBaseUrl, true);
     }
 
     private ProductionSecurityValidator(
@@ -59,6 +74,8 @@ public class ProductionSecurityValidator implements InitializingBean {
             LiveKitConfig.LiveKitProperties liveKitProperties,
             String datasourceUrl,
             String redisHost,
+            int redisPort,
+            String redisPassword,
             List<String> allowedOrigins,
             String frontendBaseUrl,
             boolean validateInfraBindings
@@ -67,6 +84,8 @@ public class ProductionSecurityValidator implements InitializingBean {
         this.liveKitProperties = liveKitProperties;
         this.datasourceUrl = datasourceUrl;
         this.redisHost = redisHost;
+        this.redisPort = redisPort;
+        this.redisPassword = redisPassword;
         this.allowedOrigins = allowedOrigins;
         this.frontendBaseUrl = frontendBaseUrl;
         this.validateInfraBindings = validateInfraBindings;
@@ -144,6 +163,14 @@ public class ProductionSecurityValidator implements InitializingBean {
                 || redisHost.equals("127.0.0.1")) {
             throw new IllegalStateException(
                     "Invalid production Redis host: configure REDISHOST or SPRING_DATA_REDIS_HOST without loopback defaults");
+        }
+        if (redisPort <= 0 || redisPort > 65535) {
+            throw new IllegalStateException(
+                    "Invalid production REDISPORT: must be between 1 and 65535");
+        }
+        if (redisPassword == null || redisPassword.isBlank()) {
+            throw new IllegalStateException(
+                    "Invalid production REDISPASSWORD: must be configured for Railway authenticated Redis");
         }
         boolean hasValidCors = allowedOrigins != null && allowedOrigins.stream()
                 .filter(origin -> origin != null && !origin.isBlank())

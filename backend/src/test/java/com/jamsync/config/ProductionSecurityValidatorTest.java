@@ -203,5 +203,30 @@ class ProductionSecurityValidatorTest {
                 "https://jamsync.vercel.app"
         );
         assertThrows(IllegalStateException.class, wildcardCors::validateConfiguration);
+
+        // Missing REDISPASSWORD or invalid port in prod -> must fail cleanly
+        ProductionSecurityValidator missingRedisPassword = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                "jdbc:postgresql://postgres.railway.internal:5432/railway?sslmode=prefer",
+                "redis.railway.internal",
+                6379,
+                "",
+                List.of("https://jamsync.vercel.app"),
+                "https://jamsync.vercel.app"
+        );
+        assertThrows(IllegalStateException.class, missingRedisPassword::validateConfiguration);
+
+        ProductionSecurityValidator invalidRedisPort = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                "jdbc:postgresql://postgres.railway.internal:5432/railway?sslmode=prefer",
+                "redis.railway.internal",
+                0,
+                "secret-redis-password",
+                List.of("https://jamsync.vercel.app"),
+                "https://jamsync.vercel.app"
+        );
+        assertThrows(IllegalStateException.class, invalidRedisPort::validateConfiguration);
     }
 }
