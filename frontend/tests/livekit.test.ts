@@ -13,6 +13,7 @@ import {
   captureDeviceAudioForBroadcast,
   connectToLiveKitRoom,
   publishAudioTrackSafely,
+  resolveLiveKitServerUrl,
 } from "../src/lib/livekit";
 import {
   attachRemoteStreamToAudio,
@@ -532,4 +533,14 @@ test("audioPlayback helpers handle volume clamping, autoplay blocking, user-gest
   detachAudioElement(fakeAudio);
   assert.equal(paused, true);
   assert.equal(fakeAudio.srcObject, null);
+});
+
+test("resolveLiveKitServerUrl normalizes wss URLs, prefers backend URL, and blocks insecure ws on HTTPS pages", () => {
+  assert.equal(
+    resolveLiveKitServerUrl("wss://jamsync-prod.livekit.cloud/", "ws://localhost:7880", "https:"),
+    "wss://jamsync-prod.livekit.cloud"
+  );
+  assert.equal(resolveLiveKitServerUrl(undefined, "wss://fallback.livekit.cloud/", "https:"), "wss://fallback.livekit.cloud");
+  assert.throws(() => resolveLiveKitServerUrl("ws://localhost:7880", undefined, "https:"), /Insecure ws:\/\//i);
+  assert.throws(() => resolveLiveKitServerUrl("http://localhost:7880", undefined, "http:"), /must start with wss:\/\/ or ws:\/\//i);
 });

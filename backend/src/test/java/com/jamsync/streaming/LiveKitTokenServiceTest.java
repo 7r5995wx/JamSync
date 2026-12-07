@@ -83,6 +83,11 @@ class LiveKitTokenServiceTest {
         assertEquals(true, video.get("canSubscribe"));
         assertEquals(false, video.get("roomAdmin"));
         assertNull(video.get("canPublishSources"));
+
+        long nbf = ((Number) payload.get("nbf")).longValue();
+        long exp = ((Number) payload.get("exp")).longValue();
+        assertEquals(3600L, exp - nbf);
+        assertEquals("{\"role\":\"LISTENER\"}", payload.get("metadata"));
     }
 
     @Test

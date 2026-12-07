@@ -278,6 +278,22 @@ export async function publishAudioTrackSafely(
   });
 }
 
+export function resolveLiveKitServerUrl(
+  tokenLivekitUrl?: string | null,
+  fallbackEnvUrl: string | undefined = process.env.NEXT_PUBLIC_LIVEKIT_URL,
+  pageProtocol?: string
+): string {
+  const candidate = (tokenLivekitUrl || fallbackEnvUrl || "ws://localhost:7880").trim().replace(/\/+$/, "");
+  if (!candidate.startsWith("wss://") && !candidate.startsWith("ws://")) {
+    throw new Error("Invalid LiveKit WebSocket URL configuration: must start with wss:// or ws://.");
+  }
+  const activeProtocol = pageProtocol ?? (typeof window !== "undefined" ? window.location.protocol : undefined);
+  if (activeProtocol === "https:" && candidate.startsWith("ws://")) {
+    throw new Error("Insecure ws:// LiveKit URL cannot be used from an HTTPS page. Configure wss://.");
+  }
+  return candidate;
+}
+
 export async function connectToLiveKitRoom(
   tokenInfo: StreamingTokenResponse,
   callbacks: LiveKitConnectCallbacks,
@@ -404,7 +420,7 @@ export async function connectToLiveKitRoom(
     callbacks.onConnectionStateChanged?.("failed", err?.message || "Media device error");
   });
 
-  const url = tokenInfo.livekitUrl || process.env.NEXT_PUBLIC_LIVEKIT_URL || "ws://localhost:7880";
+  const url = resolveLiveKitServerUrl(tokenInfo.livekitUrl);
   try {
     await room.connect(url, tokenInfo.token, connectOptions);
     // Also check immediately in case remote tracks were populated synchronously on connect

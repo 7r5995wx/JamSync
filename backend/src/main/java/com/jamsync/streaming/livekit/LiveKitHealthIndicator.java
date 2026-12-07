@@ -44,23 +44,29 @@ public class LiveKitHealthIndicator implements HealthIndicator {
 
     @Override
     public Health health() {
-        boolean hasUrl = liveKitProperties.publicUrl() != null && !liveKitProperties.publicUrl().isBlank();
+        String rawPublicUrl = liveKitProperties.publicUrl();
+        boolean hasUrl = rawPublicUrl != null && !rawPublicUrl.isBlank()
+                && (rawPublicUrl.trim().startsWith("wss://") || rawPublicUrl.trim().startsWith("ws://"));
+        boolean isCloudUrl = hasUrl && rawPublicUrl.trim().startsWith("wss://");
         boolean hasKey = liveKitProperties.apiKey() != null && !liveKitProperties.apiKey().isBlank();
         boolean hasValidSecret = liveKitProperties.apiSecret() != null && liveKitProperties.apiSecret().length() >= 32;
-        boolean hasIce = iceProperties.stunUrl() != null && !iceProperties.stunUrl().isBlank();
+        boolean hasStun = iceProperties.stunUrl() != null && !iceProperties.stunUrl().isBlank();
+        boolean iceSatisfied = isCloudUrl || hasStun;
 
-        if (!hasUrl || !hasKey || !hasValidSecret || !hasIce) {
+        if (!hasUrl || !hasKey || !hasValidSecret || !iceSatisfied) {
             return Health.down()
                     .withDetail("urlConfigured", hasUrl)
                     .withDetail("apiKeyConfigured", hasKey)
                     .withDetail("apiSecretLengthValid", hasValidSecret)
-                    .withDetail("stunConfigured", hasIce)
+                    .withDetail("stunConfigured", hasStun)
+                    .withDetail("mode", isCloudUrl ? "livekit-cloud" : "self-hosted")
                     .build();
         }
 
         Health.Builder builder = Health.up()
-                .withDetail("publicUrl", liveKitProperties.publicUrl())
-                .withDetail("stunConfigured", true)
+                .withDetail("mode", isCloudUrl ? "livekit-cloud" : "self-hosted")
+                .withDetail("publicUrl", normalizeUrl(rawPublicUrl))
+                .withDetail("stunConfigured", hasStun)
                 .withDetail("turnConfigured", iceProperties.turnUrl() != null && !iceProperties.turnUrl().isBlank())
                 .withDetail("tokenTtlSeconds", liveKitProperties.tokenTtlSeconds());
 
@@ -77,6 +83,11 @@ public class LiveKitHealthIndicator implements HealthIndicator {
         }
 
         return builder.build();
+    }
+
+    private static String normalizeUrl(String url) {
+        String trimmed = url.trim();
+        return trimmed.endsWith("/") ? trimmed.replaceAll("/+$", "") : trimmed;
     }
 
     private boolean probeLiveKitHttp() {

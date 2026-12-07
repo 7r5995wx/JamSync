@@ -39,7 +39,7 @@ public class LiveKitStreamingProvider implements StreamingProvider {
 
         return new StreamingTokenResponse(
                 issued.jwt(),
-                liveKitProperties.publicUrl(),
+                normalizePublicUrl(liveKitProperties.publicUrl()),
                 normalizedRoom,
                 participantIdentity,
                 issued.canPublish(),
@@ -47,6 +47,13 @@ public class LiveKitStreamingProvider implements StreamingProvider {
                 issued.expiresAt(),
                 buildIceServers()
         );
+    }
+
+    private String normalizePublicUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            throw new IllegalStateException("LiveKit public URL is not configured");
+        }
+        return rawUrl.trim().replaceAll("/+$", "");
     }
 
     public List<StreamingTokenResponse.IceServerDto> buildIceServers() {

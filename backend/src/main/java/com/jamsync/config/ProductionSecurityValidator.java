@@ -64,10 +64,30 @@ public class ProductionSecurityValidator implements InitializingBean {
         }
 
         String publicUrl = liveKitProperties.publicUrl();
-        if (publicUrl == null || publicUrl.isBlank()
-                || !(publicUrl.startsWith("wss://") || publicUrl.startsWith("ws://"))) {
+        if (publicUrl == null || publicUrl.isBlank() || !publicUrl.trim().startsWith("wss://")) {
             throw new IllegalStateException(
-                    "Invalid production LIVEKIT_PUBLIC_URL: must start with wss:// (LiveKit Cloud) or ws://");
+                    "Invalid production LIVEKIT_PUBLIC_URL: must use secure wss:// (e.g. wss://<project>.livekit.cloud)");
+        }
+        String normalizedPublic = publicUrl.trim().toLowerCase();
+        if (normalizedPublic.contains("localhost") || normalizedPublic.contains("127.0.0.1")) {
+            throw new IllegalStateException(
+                    "Invalid production LIVEKIT_PUBLIC_URL: loopback hosts are not allowed in production");
+        }
+
+        String internalUrl = liveKitProperties.url();
+        if (internalUrl != null && !internalUrl.isBlank()) {
+            String normalizedInternal = internalUrl.trim().toLowerCase();
+            if (!(normalizedInternal.startsWith("wss://") || normalizedInternal.startsWith("https://"))
+                    || normalizedInternal.contains("localhost")
+                    || normalizedInternal.contains("127.0.0.1")) {
+                throw new IllegalStateException(
+                        "Invalid production LIVEKIT_URL: must use wss:// or https:// without loopback hosts");
+            }
+        }
+
+        if (liveKitProperties.tokenTtlSeconds() <= 0) {
+            throw new IllegalStateException(
+                    "Invalid production LIVEKIT_TOKEN_TTL_SECONDS: must be greater than 0");
         }
     }
 }

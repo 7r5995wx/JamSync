@@ -43,6 +43,8 @@ jamsync:
     public-url: ${LIVEKIT_PUBLIC_URL}
     api-key: ${LIVEKIT_API_KEY}
     api-secret: ${LIVEKIT_API_SECRET}
+    token-ttl-seconds: ${LIVEKIT_TOKEN_TTL_SECONDS:14400}
+    health-probe-enabled: ${LIVEKIT_HEALTH_PROBE_ENABLED:true}
   ice:
     stun-url: ${JAMSYNC_STUN_URL:}
     turn-url: ${JAMSYNC_TURN_URL:}

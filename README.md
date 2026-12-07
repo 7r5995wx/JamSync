@@ -98,6 +98,7 @@ docker compose up --build
 - **LiveKit SFU**: ws://localhost:7880
 - **Operations & Observability Guide**: [docs/OPERATIONS.md](docs/OPERATIONS.md)
 - **Performance & Reliability Guide**: [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
+- **LiveKit Cloud Setup Guide**: [docs/LIVEKIT_CLOUD.md](docs/LIVEKIT_CLOUD.md)
 
 ### Option 2: Backend & Frontend Dev Mode (No Docker Required)
 

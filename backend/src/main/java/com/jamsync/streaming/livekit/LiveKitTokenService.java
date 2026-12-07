@@ -67,13 +67,21 @@ public class LiveKitTokenService {
         claims.put("nbf", now.getEpochSecond());
         claims.put("exp", expiresAt.getEpochSecond());
         claims.put("name", displayName);
-        claims.put("metadata", "{\"role\":\"" + role.name() + "\"}");
+        claims.put("metadata", serializeMetadata(role));
         claims.put("video", videoGrant);
 
         String jwt = sign(claims, roomName, identity, role);
         log.info("Issued LiveKit access token room={} identity={} role={} canPublish={} expiresAt={}",
                 roomName, identity, role, canPublish, expiresAt);
         return new IssuedLiveKitToken(jwt, expiresAt, canPublish, true);
+    }
+
+    private String serializeMetadata(ParticipantRole role) {
+        try {
+            return objectMapper.writeValueAsString(Map.of("role", role.name()));
+        } catch (Exception ex) {
+            return "{\"role\":\"" + role.name() + "\"}";
+        }
     }
 
     private String sign(Map<String, Object> claims, String roomName, String identity, ParticipantRole role) {
@@ -88,8 +96,8 @@ public class LiveKitTokenService {
             byte[] signature = mac.doFinal(signingInput.getBytes(StandardCharsets.UTF_8));
             return signingInput + "." + URL_ENCODER.encodeToString(signature);
         } catch (Exception ex) {
-            log.error("Failed to sign LiveKit access token room={} identity={} role={}",
-                    roomName, identity, role, ex);
+            log.error("Failed to sign LiveKit access token room={} identity={} role={} errorType={}",
+                    roomName, identity, role, ex.getClass().getSimpleName());
             throw new IllegalStateException("Failed to generate LiveKit access token", ex);
         }
     }
