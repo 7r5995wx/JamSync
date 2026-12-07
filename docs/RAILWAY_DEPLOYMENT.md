@@ -100,6 +100,8 @@ Use **Railway Reference Variables** (`${{Service.VAR}}`) for database/Redis bind
 
 ## 6. PostgreSQL Configuration
 
+See [docs/RAILWAY_POSTGRESQL.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/RAILWAY_POSTGRESQL.md) for the full provisioning, backup, restore, and migration runbook.
+
 - `application-prod.yml` builds `jdbc:postgresql://${PGHOST}:${PGPORT:5432}/${PGDATABASE:railway}?sslmode=${PGSSLMODE:prefer}`.
 - **HikariCP**: Named `jamsync-hikari`, `maximum-pool-size=10`, `minimum-idle=2`, `connection-timeout=5000`, `validation-timeout=3000`.
 - **Flyway + Hibernate**: `ddl-auto: validate` with automatic Flyway migrations (`V1__init_schema.sql`, `V2__performance_indexes.sql`).

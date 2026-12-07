@@ -1,6 +1,7 @@
 package com.jamsync.integration;
 
 import com.jamsync.auth.security.JamSyncUserPrincipal;
+import com.jamsync.common.exception.ConflictException;
 import com.jamsync.common.exception.ForbiddenException;
 import com.jamsync.participant.dto.JoinRoomRequest;
 import com.jamsync.participant.dto.JoinRoomResponse;
@@ -22,6 +23,7 @@ import com.jamsync.room.service.RoomService;
 import com.jamsync.user.entity.User;
 import com.jamsync.user.entity.UserRole;
 import com.jamsync.user.repository.UserRepository;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -34,8 +36,17 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import javax.sql.DataSource;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -55,12 +66,20 @@ class PostgresTestcontainersIT {
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+        registry.add("spring.datasource.hikari.connection-timeout", () -> "1500");
+        registry.add("spring.datasource.hikari.validation-timeout", () -> "1000");
+        registry.add("spring.datasource.hikari.data-source-properties.connectTimeout", () -> "2");
+        registry.add("spring.datasource.hikari.data-source-properties.socketTimeout", () -> "2");
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
         registry.add("spring.flyway.enabled", () -> "true");
         registry.add("spring.flyway.validate-on-migrate", () -> "true");
         registry.add("jamsync.redis.enabled", () -> "false");
     }
 
+    @Autowired
+    private DataSource dataSource;
+    @Autowired
+    private Flyway flyway;
     @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
@@ -195,5 +214,104 @@ class PostgresTestcontainersIT {
                 })
         );
         assertTrue(userRepository.findByEmailIgnoreCase(tempEmail).isEmpty());
+    }
+
+    @Test
+    void flywayIncrementalUpgradeAndIdempotencyShouldSucceedOnPostgres() {
+        // 1. Validate existing migrated database idempotently
+        assertDoesNotThrow(flyway::validate);
+        assertEquals(0, flyway.migrate().migrationsExecuted);
+
+        // 2. Simulate clean V1 install followed by upgrade to V2 on an isolated schema
+        jdbcTemplate.execute("CREATE SCHEMA IF NOT EXISTS flyway_upgrade_check");
+        try {
+            Flyway v1Only = Flyway.configure()
+                    .dataSource(dataSource)
+                    .schemas("flyway_upgrade_check")
+                    .locations("classpath:db/migration")
+                    .target("1")
+                    .load();
+            assertEquals(1, v1Only.migrate().migrationsExecuted);
+
+            Flyway upgradeToLatest = Flyway.configure()
+                    .dataSource(dataSource)
+                    .schemas("flyway_upgrade_check")
+                    .locations("classpath:db/migration")
+                    .validateOnMigrate(true)
+                    .load();
+            assertEquals(1, upgradeToLatest.migrate().migrationsExecuted);
+            assertDoesNotThrow(upgradeToLatest::validate);
+            assertEquals(0, upgradeToLatest.migrate().migrationsExecuted);
+        } finally {
+            jdbcTemplate.execute("DROP SCHEMA IF EXISTS flyway_upgrade_check CASCADE");
+        }
+    }
+
+    @Test
+    void concurrentRoomJoinsAndDatabaseInterruptionRecoveryShouldBeConsistent() throws Exception {
+        User host = userRepository.save(User.builder()
+                .username("pg_host_" + UUID.randomUUID().toString().substring(0, 8))
+                .email("pg_host_" + UUID.randomUUID() + "@jamsync.io")
+                .passwordHash("hashed")
+                .role(UserRole.HOST)
+                .build());
+        RoomDetailResponse detail = roomService.createRoom(
+                host.getId(), new CreateRoomRequest("PG Capacity Test", RoomVisibility.PUBLIC, 3));
+        String roomCode = detail.room().roomCode();
+        UUID roomId = detail.room().id();
+
+        int contenders = 6;
+        List<JamSyncUserPrincipal> users = new ArrayList<>();
+        for (int i = 0; i < contenders; i++) {
+            User u = userRepository.save(User.builder()
+                    .username("pg_u" + i + "_" + UUID.randomUUID().toString().substring(0, 6))
+                    .email("pg_u" + i + "_" + UUID.randomUUID() + "@jamsync.io")
+                    .passwordHash("hashed")
+                    .role(UserRole.LISTENER)
+                    .build());
+            users.add(new JamSyncUserPrincipal(u.getId(), null, u.getUsername(), UserRole.LISTENER, false, "jti-" + i, Instant.now().plusSeconds(600)));
+        }
+
+        ExecutorService pool = Executors.newFixedThreadPool(contenders);
+        CountDownLatch ready = new CountDownLatch(contenders);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger joinedCount = new AtomicInteger();
+        AtomicInteger conflictCount = new AtomicInteger();
+        List<Future<?>> futures = new ArrayList<>();
+
+        for (JamSyncUserPrincipal p : users) {
+            futures.add(pool.submit(() -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                try {
+                    participantService.joinRoom(new JoinRoomRequest(roomCode, null, p.username()), p);
+                    joinedCount.incrementAndGet();
+                } catch (ConflictException ex) {
+                    conflictCount.incrementAndGet();
+                }
+                return null;
+            }));
+        }
+
+        assertTrue(ready.await(5, TimeUnit.SECONDS));
+        start.countDown();
+        for (Future<?> f : futures) {
+            f.get(10, TimeUnit.SECONDS);
+        }
+        pool.shutdownNow();
+
+        // 1 host + 2 joined = maxParticipants (3); remaining 4 must receive ConflictException
+        assertEquals(2, joinedCount.get());
+        assertEquals(4, conflictCount.get());
+        assertEquals(3L, participantRepository.countByRoomIdAndLeftAtIsNull(roomId));
+
+        // Simulate transient Postgres pause & verify automatic pool recovery
+        POSTGRES.getDockerClient().pauseContainerCmd(POSTGRES.getContainerId()).exec();
+        try {
+            assertThrows(Exception.class, () -> roomRepository.findByRoomCodeIgnoreCase(roomCode));
+        } finally {
+            POSTGRES.getDockerClient().unpauseContainerCmd(POSTGRES.getContainerId()).exec();
+        }
+        assertTrue(roomRepository.findByRoomCodeIgnoreCase(roomCode).isPresent());
     }
 }

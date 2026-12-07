@@ -10,6 +10,9 @@ spring:
       maximum-pool-size: 10
       connection-timeout: 5000
       validation-timeout: 3000
+      data-source-properties:
+        connectTimeout: 5
+        socketTimeout: 10
   jpa:
     hibernate:
       ddl-auto: validate
