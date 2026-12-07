@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { getStoredIdentity, jamSyncApi } from "@/lib/api";
+import { formatClientError, getStoredIdentity, jamSyncApi } from "@/lib/api";
 import type { RoomResponse } from "@/types/jamsync";
 
 export default function JoinRoomPage() {
@@ -40,7 +40,7 @@ export default function JoinRoomPage() {
           setRoomPreview(room);
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not load listening party");
+        setError(formatClientError(err, "Could not load listening party"));
       } finally {
         setLoadingPreview(false);
       }
@@ -59,7 +59,7 @@ export default function JoinRoomPage() {
       });
       router.push(`/rooms/${joined.room.room.roomCode}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not join room");
+      setError(formatClientError(err, "Could not join room"));
     } finally {
       setJoining(false);
     }

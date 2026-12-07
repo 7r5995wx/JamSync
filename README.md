@@ -102,6 +102,7 @@ docker compose up --build
 - **Railway Deployment Guide**: [docs/RAILWAY_DEPLOYMENT.md](docs/RAILWAY_DEPLOYMENT.md)
 - **Vercel Frontend Deployment Guide**: [docs/VERCEL_DEPLOYMENT.md](docs/VERCEL_DEPLOYMENT.md)
 - **Production Networking, CORS, CSP & WebSocket Guide**: [docs/PRODUCTION_NETWORKING.md](docs/PRODUCTION_NETWORKING.md)
+- **Production Service Integration Blueprint**: [docs/PRODUCTION_INTEGRATION.md](docs/PRODUCTION_INTEGRATION.md)
 
 ### Option 2: Backend & Frontend Dev Mode (No Docker Required)
 

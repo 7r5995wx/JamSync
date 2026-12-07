@@ -1,6 +1,6 @@
 # JamSync LiveKit Cloud Setup & Preparation Guide
 
-This guide describes how JamSync separates **local self-hosted LiveKit/Coturn** from **production LiveKit Cloud**, what credentials are required, and the manual steps to provision a LiveKit Cloud project safely when approved.
+This guide describes how JamSync separates **local self-hosted LiveKit/Coturn** from **production LiveKit Cloud**, what credentials are required, and the manual steps to provision a LiveKit Cloud project safely when approved. See [PRODUCTION_INTEGRATION.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/PRODUCTION_INTEGRATION.md) for the complete end-to-end backend, frontend, and SFU integration blueprint.
 
 > [!IMPORTANT]
 > No LiveKit Cloud project has been provisioned or billed yet. Perform project creation manually in the LiveKit Cloud Dashboard when ready for cloud deployment.

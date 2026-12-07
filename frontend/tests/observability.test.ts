@@ -41,6 +41,7 @@ test("classifyStompErrorMessage distinguishes authentication/permission failures
 test("resolveApiBaseUrl and resolveSockJsUrl normalize trailing slashes, translate wss, and block insecure HTTP on HTTPS", () => {
   assert.equal(resolveApiBaseUrl("https://api.jamsync.example/", "https:"), "https://api.jamsync.example");
   assert.equal(resolveApiBaseUrl(undefined, "http:"), "http://localhost:8080");
+  assert.throws(() => resolveApiBaseUrl(undefined, "https:"), /Missing NEXT_PUBLIC_API_URL.*Insecure http:\/\//i);
   assert.throws(() => resolveApiBaseUrl("http://api.jamsync.example", "https:"), /Insecure http:\/\//i);
   assert.throws(() => resolveApiBaseUrl("ftp://invalid", "http:"), /must start with https:\/\/ or http:\/\//i);
 

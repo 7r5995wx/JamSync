@@ -6,6 +6,7 @@ This guide covers the **JamSync** backend deployment architecture on **Railway**
 - [docs/RAILWAY_BACKEND_DEPLOYMENT.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/RAILWAY_BACKEND_DEPLOYMENT.md)
 - [docs/VERCEL_DEPLOYMENT.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/VERCEL_DEPLOYMENT.md) *(Next.js frontend hosted separately on Vercel; provides `CORS_ALLOWED_ORIGINS` and `FRONTEND_BASE_URL`)*
 - [docs/PRODUCTION_NETWORKING.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/PRODUCTION_NETWORKING.md) *(Domain mapping, HTTPS/HSTS, CORS, STOMP/WebSocket security, CSP, and env matrix)*
+- [docs/PRODUCTION_INTEGRATION.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/PRODUCTION_INTEGRATION.md) *(Cross-service contracts, startup validation, deployment order, and local-vs-cloud boundary)*
 
 > [!IMPORTANT]
 > Local validation only has been performed. No Railway project, database, Redis instance, or public domain has been provisioned or deployed without explicit approval.

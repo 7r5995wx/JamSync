@@ -24,6 +24,9 @@ export function resolveApiBaseUrl(
   }
   const activeProtocol = pageProtocol ?? (typeof window !== "undefined" ? window.location.protocol : undefined);
   if (activeProtocol === "https:" && candidate.startsWith("http://")) {
+    if (!rawApiUrl || !rawApiUrl.trim()) {
+      throw new Error("Missing NEXT_PUBLIC_API_URL: insecure http://localhost:8080 fallback cannot be used from an HTTPS page.");
+    }
     throw new Error("Insecure http:// JamSync API URL cannot be used from an HTTPS page. Configure https://.");
   }
   return candidate;
@@ -145,6 +148,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const responseCorrelationId = res.headers.get("X-Correlation-Id") || undefined;
   const payload = await res.json().catch(() => null);
   if (!res.ok) {
+    if (res.status === 401 && token && !path.startsWith("/api/v1/auth/login") && !path.startsWith("/api/v1/auth/register")) {
+      clearAuthSession();
+    }
     const correlationId = responseCorrelationId || payload?.correlationId || clientCorrelationId || undefined;
     const errorCode = payload?.errorCode || "REQUEST_FAILED";
     const message = payload?.message || `Request failed with status ${res.status}`;

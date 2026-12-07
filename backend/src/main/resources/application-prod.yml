@@ -48,14 +48,14 @@ jamsync:
   redis:
     enabled: true
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}
   jwt:
-    secret: ${JWT_SECRET}
+    secret: ${JWT_SECRET:}
   livekit:
-    url: ${LIVEKIT_URL:${LIVEKIT_PUBLIC_URL}}
-    public-url: ${LIVEKIT_PUBLIC_URL}
-    api-key: ${LIVEKIT_API_KEY}
-    api-secret: ${LIVEKIT_API_SECRET}
+    url: ${LIVEKIT_URL:${LIVEKIT_PUBLIC_URL:}}
+    public-url: ${LIVEKIT_PUBLIC_URL:${LIVEKIT_URL:}}
+    api-key: ${LIVEKIT_API_KEY:}
+    api-secret: ${LIVEKIT_API_SECRET:}
     token-ttl-seconds: ${LIVEKIT_TOKEN_TTL_SECONDS:14400}
     health-probe-enabled: ${LIVEKIT_HEALTH_PROBE_ENABLED:true}
   ice:
@@ -64,7 +64,7 @@ jamsync:
     turn-username: ${JAMSYNC_TURN_USER:}
     turn-credential: ${JAMSYNC_TURN_PASSWORD:}
   room:
-    frontend-base-url: ${FRONTEND_BASE_URL}
+    frontend-base-url: ${FRONTEND_BASE_URL:}
 
 management:
   metrics:

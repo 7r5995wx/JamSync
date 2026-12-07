@@ -113,6 +113,7 @@ All browser-visible Next.js env variables use the `NEXT_PUBLIC_*` prefix and are
   - Auth tokens are currently stored in `localStorage` (`jamsync_access_token`) for cross-origin Railway bearer auth; no `dangerouslySetInnerHTML` sinks exist in `frontend/src/`.
 - **Production Networking, CORS & CSP Runbook**:
   - See [docs/PRODUCTION_NETWORKING.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/PRODUCTION_NETWORKING.md) for the complete domain matrix, exact `CORS_ALLOWED_ORIGINS` validation rules, SockJS vs. REST credentials handling, and CSP staged rollout.
+  - See [docs/PRODUCTION_INTEGRATION.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/PRODUCTION_INTEGRATION.md) for cross-service runtime contracts, health readiness, and deployment order across Vercel, Railway, and LiveKit Cloud.
 
 ---
 

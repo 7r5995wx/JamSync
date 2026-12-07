@@ -83,6 +83,7 @@ export default function RoomStudioPage() {
   const canBroadcastRef = useRef<boolean | null>(null);
   const connectLiveKitRef = useRef<(() => Promise<void>) | null>(null);
   const detailVersionRef = useRef(0);
+  const wsHadDisconnectRef = useRef(false);
 
   const applyRoomDetail = useCallback((next: RoomDetailResponse) => {
     detailVersionRef.current += 1;
@@ -303,8 +304,17 @@ export default function RoomStudioPage() {
             setWsState(nextWsState);
             if (nextWsState === "connected") {
               setWsError(null);
-            } else if (nextWsError) {
-              setWsError(nextWsError);
+              if (wsHadDisconnectRef.current) {
+                wsHadDisconnectRef.current = false;
+                void refreshRoom();
+              }
+            } else {
+              if (nextWsState === "reconnecting" || nextWsState === "disconnected") {
+                wsHadDisconnectRef.current = true;
+              }
+              if (nextWsError) {
+                setWsError(nextWsError);
+              }
             }
           }
         );
