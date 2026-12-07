@@ -1,6 +1,9 @@
 # JamSync Railway Deployment Architecture & Runbook
 
-This guide covers the **JamSync** backend deployment architecture on **Railway** alongside **Vercel** (frontend) and **LiveKit Cloud** (WebRTC SFU). It serves as the blueprint before provisioning or deploying cloud resources.
+This guide covers the **JamSync** backend deployment architecture on **Railway** alongside **Vercel** (frontend) and **LiveKit Cloud** (WebRTC SFU). It serves as the architectural overview alongside:
+- [docs/RAILWAY_POSTGRESQL.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/RAILWAY_POSTGRESQL.md)
+- [docs/RAILWAY_REDIS.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/RAILWAY_REDIS.md)
+- [docs/RAILWAY_BACKEND_DEPLOYMENT.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/RAILWAY_BACKEND_DEPLOYMENT.md)
 
 > [!IMPORTANT]
 > Local validation only has been performed. No Railway project, database, Redis instance, or public domain has been provisioned or deployed without explicit approval.
