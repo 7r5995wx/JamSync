@@ -100,6 +100,7 @@ docker compose up --build
 - **Performance & Reliability Guide**: [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
 - **LiveKit Cloud Setup Guide**: [docs/LIVEKIT_CLOUD.md](docs/LIVEKIT_CLOUD.md)
 - **Railway Deployment Guide**: [docs/RAILWAY_DEPLOYMENT.md](docs/RAILWAY_DEPLOYMENT.md)
+- **Vercel Frontend Deployment Guide**: [docs/VERCEL_DEPLOYMENT.md](docs/VERCEL_DEPLOYMENT.md)
 
 ### Option 2: Backend & Frontend Dev Mode (No Docker Required)
 

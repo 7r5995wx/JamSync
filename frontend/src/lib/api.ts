@@ -14,7 +14,21 @@ import type {
   StreamingTokenResponse,
 } from "@/types/jamsync";
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080").replace(/\/+$/, "");
+export function resolveApiBaseUrl(
+  rawApiUrl: string | undefined = process.env.NEXT_PUBLIC_API_URL,
+  pageProtocol?: string
+): string {
+  const candidate = (rawApiUrl || "http://localhost:8080").trim().replace(/\/+$/, "");
+  if (!candidate.startsWith("https://") && !candidate.startsWith("http://")) {
+    throw new Error("Invalid JamSync API URL configuration: must start with https:// or http://.");
+  }
+  const activeProtocol = pageProtocol ?? (typeof window !== "undefined" ? window.location.protocol : undefined);
+  if (activeProtocol === "https:" && candidate.startsWith("http://")) {
+    throw new Error("Insecure http:// JamSync API URL cannot be used from an HTTPS page. Configure https://.");
+  }
+  return candidate;
+}
+
 const TOKEN_STORAGE_KEY = "jamsync_access_token";
 const IDENTITY_STORAGE_KEY = "jamsync_identity";
 
@@ -108,8 +122,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   let res: Response;
+  const apiBase = resolveApiBaseUrl();
   try {
-    res = await fetch(`${API_BASE}${path}`, {
+    res = await fetch(`${apiBase}${path}`, {
       ...init,
       headers,
     });
@@ -258,7 +273,13 @@ export const jamSyncApi = {
   stopBroadcastKeepalive: (roomCode: string): void => {
     const token = getStoredToken();
     if (!token || typeof fetch === "undefined") return;
-    void fetch(`${API_BASE}/api/v1/streaming/rooms/${encodeURIComponent(roomCode)}/broadcast`, {
+    let apiBase: string;
+    try {
+      apiBase = resolveApiBaseUrl();
+    } catch {
+      return;
+    }
+    void fetch(`${apiBase}/api/v1/streaming/rooms/${encodeURIComponent(roomCode)}/broadcast`, {
       method: "POST",
       keepalive: true,
       headers: {

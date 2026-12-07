@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ApiClientError, formatClientError } from "../src/lib/api";
-import { classifyStompErrorMessage } from "../src/lib/ws";
+import { ApiClientError, formatClientError, resolveApiBaseUrl } from "../src/lib/api";
+import { classifyStompErrorMessage, resolveSockJsUrl } from "../src/lib/ws";
 
 test("ApiClientError and formatClientError attach correlation IDs without exposing secrets", () => {
   const errWithCorrelation = new ApiClientError(
@@ -35,4 +35,24 @@ test("classifyStompErrorMessage distinguishes authentication/permission failures
 
   assert.equal(classifyStompErrorMessage("Broker overloaded"), "Broker overloaded");
   assert.equal(classifyStompErrorMessage(undefined), "Real-time room sync broker error.");
+});
+
+test("resolveApiBaseUrl and resolveSockJsUrl normalize trailing slashes, translate wss, and block insecure HTTP on HTTPS", () => {
+  assert.equal(resolveApiBaseUrl("https://api.jamsync.example/", "https:"), "https://api.jamsync.example");
+  assert.equal(resolveApiBaseUrl(undefined, "http:"), "http://localhost:8080");
+  assert.throws(() => resolveApiBaseUrl("http://api.jamsync.example", "https:"), /Insecure http:\/\//i);
+  assert.throws(() => resolveApiBaseUrl("ftp://invalid", "http:"), /must start with https:\/\/ or http:\/\//i);
+
+  assert.equal(
+    resolveSockJsUrl("wss://api.jamsync.example/ws/", "https://api.jamsync.example", "https:"),
+    "https://api.jamsync.example/ws"
+  );
+  assert.equal(
+    resolveSockJsUrl(undefined, "https://api.jamsync.example/", "https:"),
+    "https://api.jamsync.example/ws"
+  );
+  assert.throws(
+    () => resolveSockJsUrl("ws://api.jamsync.example/ws", "https://api.jamsync.example", "https:"),
+    /Insecure WebSocket URL/i
+  );
 });

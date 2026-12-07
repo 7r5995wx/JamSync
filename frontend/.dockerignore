@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.test-dist/
+out/
+.vercel/
+tsconfig.tsbuildinfo
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example

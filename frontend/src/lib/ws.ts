@@ -1,9 +1,33 @@
 import { Client, type IMessage } from "@stomp/stompjs";
 import SockJS from "sockjs-client";
+import { resolveApiBaseUrl } from "./api";
 import type { RealtimeConnectionState, RoomEventMessage } from "@/types/jamsync";
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080").replace(/\/+$/, "");
-const WS_URL = (process.env.NEXT_PUBLIC_WS_URL || `${API_BASE}/ws`).replace(/\/+$/, "");
+export function resolveSockJsUrl(
+  rawWsUrl: string | undefined = process.env.NEXT_PUBLIC_WS_URL,
+  rawApiUrl: string | undefined = process.env.NEXT_PUBLIC_API_URL,
+  pageProtocol?: string
+): string {
+  const activeProtocol = pageProtocol ?? (typeof window !== "undefined" ? window.location.protocol : undefined);
+  const apiBase = resolveApiBaseUrl(rawApiUrl, activeProtocol);
+  const rawCandidate = (rawWsUrl || `${apiBase}/ws`).trim().replace(/\/+$/, "");
+
+  // SockJS expects http(s)://; safely translate ws(s):// if configured that way
+  let candidate = rawCandidate;
+  if (candidate.startsWith("wss://")) {
+    candidate = "https://" + candidate.slice(6);
+  } else if (candidate.startsWith("ws://")) {
+    candidate = "http://" + candidate.slice(5);
+  }
+
+  if (!candidate.startsWith("https://") && !candidate.startsWith("http://")) {
+    throw new Error("Invalid JamSync WebSocket URL configuration: must use https:// or wss:// (http:// locally).");
+  }
+  if (activeProtocol === "https:" && candidate.startsWith("http://")) {
+    throw new Error("Insecure WebSocket URL cannot be used from an HTTPS page. Configure https:// or wss://.");
+  }
+  return candidate;
+}
 
 export function classifyStompErrorMessage(rawHeader?: string): string {
   const normalized = (rawHeader || "").trim();
@@ -40,8 +64,9 @@ export class JamSyncWsClient {
     const normalizedCode = roomCode.toUpperCase();
     onStateChange?.("connecting");
 
+    const wsUrl = resolveSockJsUrl();
     const client = new Client({
-      webSocketFactory: () => new SockJS(WS_URL),
+      webSocketFactory: () => new SockJS(wsUrl),
       connectHeaders: {
         Authorization: `Bearer ${token}`,
       },

@@ -4,6 +4,7 @@ This guide covers the **JamSync** backend deployment architecture on **Railway**
 - [docs/RAILWAY_POSTGRESQL.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/RAILWAY_POSTGRESQL.md)
 - [docs/RAILWAY_REDIS.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/RAILWAY_REDIS.md)
 - [docs/RAILWAY_BACKEND_DEPLOYMENT.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/RAILWAY_BACKEND_DEPLOYMENT.md)
+- [docs/VERCEL_DEPLOYMENT.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/VERCEL_DEPLOYMENT.md) *(Next.js frontend hosted separately on Vercel; provides `CORS_ALLOWED_ORIGINS` and `FRONTEND_BASE_URL`)*
 
 > [!IMPORTANT]
 > Local validation only has been performed. No Railway project, database, Redis instance, or public domain has been provisioned or deployed without explicit approval.
