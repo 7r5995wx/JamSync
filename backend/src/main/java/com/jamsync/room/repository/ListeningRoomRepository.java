@@ -17,7 +17,8 @@ import java.util.UUID;
 
 public interface ListeningRoomRepository extends JpaRepository<ListeningRoom, UUID> {
 
-    Optional<ListeningRoom> findByRoomCodeIgnoreCase(String roomCode);
+    @Query("SELECT r FROM ListeningRoom r WHERE UPPER(r.roomCode) = UPPER(:roomCode)")
+    Optional<ListeningRoom> findByRoomCodeIgnoreCase(@Param("roomCode") String roomCode);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM ListeningRoom r WHERE UPPER(r.roomCode) = UPPER(:roomCode)")
@@ -41,6 +42,9 @@ public interface ListeningRoomRepository extends JpaRepository<ListeningRoom, UU
     List<UUID> findIdsByStatusAndCreatedAtBefore(
             @Param("status") RoomStatus status,
             @Param("cutoff") Instant cutoff);
+
+    @Query("SELECT r.roomCode FROM ListeningRoom r WHERE r.id IN :ids")
+    List<String> findRoomCodesByIds(@Param("ids") List<UUID> ids);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE ListeningRoom r SET r.status = :endedStatus, r.endedAt = :now " +

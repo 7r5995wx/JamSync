@@ -1,5 +1,7 @@
 package com.jamsync.infrastructure.redis;
 
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,6 +19,17 @@ public interface RoomPresenceStore {
     void setBroadcastState(UUID roomId, BroadcastState state);
 
     Optional<BroadcastState> getBroadcastState(UUID roomId);
+
+    default Map<UUID, BroadcastState> getBroadcastStates(Collection<UUID> roomIds) {
+        if (roomIds == null || roomIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, BroadcastState> results = new LinkedHashMap<>();
+        for (UUID roomId : roomIds) {
+            getBroadcastState(roomId).ifPresent(state -> results.put(roomId, state));
+        }
+        return results;
+    }
 
     void clearBroadcastState(UUID roomId);
 

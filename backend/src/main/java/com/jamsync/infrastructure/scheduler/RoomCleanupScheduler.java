@@ -7,6 +7,7 @@ import com.jamsync.participant.repository.RoomParticipantRepository;
 import com.jamsync.room.entity.RoomStatus;
 import com.jamsync.room.repository.ListeningRoomRepository;
 import com.jamsync.room.repository.RoomInvitationRepository;
+import com.jamsync.websocket.handler.RoomEventPublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -31,6 +32,7 @@ public class RoomCleanupScheduler {
     private final RoomParticipantRepository participantRepository;
     private final RoomPresenceStore presenceStore;
     private final JamSyncMetrics metrics;
+    private final RoomEventPublisher eventPublisher;
 
     @Value("${jamsync.room.stale-created-room-hours:24}")
     private int staleCreatedRoomHours;
@@ -41,7 +43,7 @@ public class RoomCleanupScheduler {
             RoomParticipantRepository participantRepository,
             RoomPresenceStore presenceStore
     ) {
-        this(roomRepository, invitationRepository, participantRepository, presenceStore, (JamSyncMetrics) null);
+        this(roomRepository, invitationRepository, participantRepository, presenceStore, (JamSyncMetrics) null, null);
     }
 
     @Autowired
@@ -50,10 +52,12 @@ public class RoomCleanupScheduler {
             RoomInvitationRepository invitationRepository,
             RoomParticipantRepository participantRepository,
             RoomPresenceStore presenceStore,
-            ObjectProvider<JamSyncMetrics> metricsProvider
+            ObjectProvider<JamSyncMetrics> metricsProvider,
+            ObjectProvider<RoomEventPublisher> eventPublisherProvider
     ) {
         this(roomRepository, invitationRepository, participantRepository, presenceStore,
-                metricsProvider != null ? metricsProvider.getIfAvailable() : null);
+                metricsProvider != null ? metricsProvider.getIfAvailable() : null,
+                eventPublisherProvider != null ? eventPublisherProvider.getIfAvailable() : null);
     }
 
     public RoomCleanupScheduler(
@@ -63,11 +67,23 @@ public class RoomCleanupScheduler {
             RoomPresenceStore presenceStore,
             JamSyncMetrics metrics
     ) {
+        this(roomRepository, invitationRepository, participantRepository, presenceStore, metrics, null);
+    }
+
+    public RoomCleanupScheduler(
+            ListeningRoomRepository roomRepository,
+            RoomInvitationRepository invitationRepository,
+            RoomParticipantRepository participantRepository,
+            RoomPresenceStore presenceStore,
+            JamSyncMetrics metrics,
+            RoomEventPublisher eventPublisher
+    ) {
         this.roomRepository = roomRepository;
         this.invitationRepository = invitationRepository;
         this.participantRepository = participantRepository;
         this.presenceStore = presenceStore;
         this.metrics = metrics;
+        this.eventPublisher = eventPublisher;
     }
 
     @Scheduled(fixedDelayString = "PT15M")
@@ -79,6 +95,9 @@ public class RoomCleanupScheduler {
 
             Instant cutoff = now.minus(staleCreatedRoomHours, ChronoUnit.HOURS);
             List<UUID> staleRoomIds = roomRepository.findIdsByStatusAndCreatedAtBefore(RoomStatus.CREATED, cutoff);
+            List<String> staleRoomCodes = staleRoomIds.isEmpty()
+                    ? List.of()
+                    : roomRepository.findRoomCodesByIds(staleRoomIds);
             int closedRooms = staleRoomIds.isEmpty()
                     ? 0
                     : roomRepository.endStaleCreatedRooms(RoomStatus.CREATED, RoomStatus.ENDED, cutoff, now);
@@ -94,6 +113,9 @@ public class RoomCleanupScheduler {
                     if (metrics != null && wasBroadcasting) {
                         metrics.recordBroadcastStop("auto_stop");
                     }
+                }
+                if (eventPublisher != null) {
+                    staleRoomCodes.forEach(eventPublisher::resetSequence);
                 }
             }
 

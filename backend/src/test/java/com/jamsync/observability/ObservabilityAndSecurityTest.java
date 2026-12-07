@@ -1,6 +1,8 @@
 package com.jamsync.observability;
 
 import com.jamsync.auth.security.JwtTokenProvider;
+import com.jamsync.common.exception.GlobalExceptionHandler;
+import com.jamsync.common.response.ErrorResponse;
 import com.jamsync.user.entity.UserRole;
 import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -10,10 +12,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.CannotCreateTransactionException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -42,6 +48,9 @@ class ObservabilityAndSecurityTest {
 
     @Autowired
     private MeterRegistry meterRegistry;
+
+    @Autowired
+    private GlobalExceptionHandler globalExceptionHandler;
 
     @Test
     void correlationIdIsGeneratedValidatedAndPropagatedInHeadersAndErrorBody() throws Exception {
@@ -191,5 +200,23 @@ class ObservabilityAndSecurityTest {
                 }
             }
         }
+    }
+
+    @Test
+    void databaseTransactionOutageReturns503AndUnknownPathsReturn404() throws Exception {
+        double beforeTxFailure = meterRegistry.counter("jamsync.db.failures", "operation", "transaction").count();
+        ResponseEntity<ErrorResponse> txResponse = globalExceptionHandler.handleDataAccess(
+                new CannotCreateTransactionException("Could not open JPA EntityManager"),
+                new MockHttpServletRequest("GET", "/api/v1/rooms/public")
+        );
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, txResponse.getStatusCode());
+        assertEquals("SERVICE_UNAVAILABLE", txResponse.getBody().errorCode());
+        assertEquals(beforeTxFailure + 1.0, meterRegistry.counter("jamsync.db.failures", "operation", "transaction").count());
+
+        String hostToken = jwtTokenProvider.generateUserToken(UUID.randomUUID(), "normal_host_404", UserRole.HOST).token();
+        mockMvc.perform(get("/api/v1/nonexistent-endpoint-check")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + hostToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("NOT_FOUND"));
     }
 }

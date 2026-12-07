@@ -28,6 +28,11 @@ test("classifyStompErrorMessage distinguishes authentication/permission failures
   const deniedMsg = classifyStompErrorMessage("Access denied to private room topic");
   assert.match(deniedMsg, /authentication or room permission failed/i);
 
+  const channelMsg = classifyStompErrorMessage(
+    "Failed to send message to ExecutorSubscribableChannel[clientInboundChannel]"
+  );
+  assert.match(channelMsg, /authentication or room permission failed/i);
+
   assert.equal(classifyStompErrorMessage("Broker overloaded"), "Broker overloaded");
   assert.equal(classifyStompErrorMessage(undefined), "Real-time room sync broker error.");
 });

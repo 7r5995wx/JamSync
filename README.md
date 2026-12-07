@@ -97,6 +97,7 @@ docker compose up --build
 - **Actuator Health / Probes**: http://localhost:8080/actuator/health (`/liveness`, `/readiness`)
 - **LiveKit SFU**: ws://localhost:7880
 - **Operations & Observability Guide**: [docs/OPERATIONS.md](docs/OPERATIONS.md)
+- **Performance & Reliability Guide**: [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
 
 ### Option 2: Backend & Frontend Dev Mode (No Docker Required)
 
@@ -162,7 +163,7 @@ For final human audible playback verification:
 | :--- | :--- | :--- |
 | Frontend (`frontend/`) | **Vercel** | Root directory `frontend`, Next.js App Router |
 | Backend (`backend/`) | **Railway** | Root directory `backend`, Dockerfile + `backend/railway.toml`, `SPRING_PROFILES_ACTIVE=prod` |
-| Database | **Railway PostgreSQL** | Flyway migrations (`V1__init_schema.sql`), `ddl-auto: validate` |
+| Database | **Railway PostgreSQL** | Flyway migrations (`V1__init_schema.sql`, `V2__performance_indexes.sql`), `ddl-auto: validate` |
 | Cache & Presence | **Railway Redis** | `REDISHOST`, `REDISPORT`, `REDISUSER`, `REDISPASSWORD`, optional `SPRING_DATA_REDIS_SSL` |
 | Real-Time Audio | **LiveKit Cloud** | `wss://<project>.livekit.cloud`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` |
 

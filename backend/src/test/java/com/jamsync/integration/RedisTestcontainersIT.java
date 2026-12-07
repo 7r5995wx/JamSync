@@ -17,6 +17,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -72,6 +74,19 @@ class RedisTestcontainersIT {
         assertTrue(fetched.get().broadcasting());
         assertEquals(hostParticipantId, fetched.get().broadcasterParticipantId());
         assertEquals("YouTube Tab", fetched.get().sourceLabel());
+
+        // Pipelined batch fetch returns active room and omits empty room
+        UUID roomId2 = UUID.randomUUID();
+        UUID missingRoomId = UUID.randomUUID();
+        presenceStore.setBroadcastState(roomId2, new RoomPresenceStore.BroadcastState(
+                true, hostParticipantId, "HostDJ", "BROWSER_TAB_AUDIO", "Spotify Tab", Instant.now().toEpochMilli()));
+        Map<UUID, RoomPresenceStore.BroadcastState> batched = presenceStore.getBroadcastStates(
+                List.of(roomId, roomId2, missingRoomId));
+        assertEquals(2, batched.size());
+        assertEquals("YouTube Tab", batched.get(roomId).sourceLabel());
+        assertEquals("Spotify Tab", batched.get(roomId2).sourceLabel());
+        assertFalse(batched.containsKey(missingRoomId));
+        presenceStore.clearBroadcastState(roomId2);
 
         Long ttlSeconds = redisTemplate.getExpire("jamsync:room:broadcast:" + roomId);
         assertNotNull(ttlSeconds);

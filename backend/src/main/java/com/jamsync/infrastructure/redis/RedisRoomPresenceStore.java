@@ -7,10 +7,16 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataAccessException;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -121,6 +127,42 @@ public class RedisRoomPresenceStore implements RoomPresenceStore {
             throw ex;
         }
 
+        return decodeBroadcastEntries(roomId, entries);
+    }
+
+    @Override
+    public Map<UUID, BroadcastState> getBroadcastStates(Collection<UUID> roomIds) {
+        if (roomIds == null || roomIds.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> orderedIds = new ArrayList<>(roomIds);
+        List<Object> rawResults;
+        try {
+            rawResults = redisTemplate.executePipelined((RedisCallback<Object>) connection -> {
+                for (UUID roomId : orderedIds) {
+                    connection.hashCommands().hGetAll((BROADCAST_PREFIX + roomId).getBytes(StandardCharsets.UTF_8));
+                }
+                return null;
+            });
+            recordRedis("broadcast_batch_read", true);
+        } catch (DataAccessException ex) {
+            recordRedis("broadcast_batch_read", false);
+            log.error("Redis failure reading batched broadcast states count={}", orderedIds.size(), ex);
+            throw ex;
+        }
+
+        Map<UUID, BroadcastState> resolved = new LinkedHashMap<>();
+        for (int i = 0; i < orderedIds.size() && i < rawResults.size(); i++) {
+            UUID roomId = orderedIds.get(i);
+            Object item = rawResults.get(i);
+            if (item instanceof Map<?, ?> map) {
+                decodeBroadcastEntries(roomId, map).ifPresent(state -> resolved.put(roomId, state));
+            }
+        }
+        return resolved;
+    }
+
+    private Optional<BroadcastState> decodeBroadcastEntries(UUID roomId, Map<?, ?> entries) {
         if (entries == null || entries.isEmpty()) {
             return Optional.empty();
         }

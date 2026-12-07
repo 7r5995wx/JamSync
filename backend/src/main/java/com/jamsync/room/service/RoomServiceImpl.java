@@ -304,13 +304,14 @@ public class RoomServiceImpl implements RoomService {
         Set<UUID> hostIds = rooms.stream().map(ListeningRoom::getHostId).collect(Collectors.toSet());
         Map<UUID, String> hostNames = userRepository.findAllById(hostIds).stream()
                 .collect(Collectors.toMap(User::getId, User::getUsername));
+        Map<UUID, RoomPresenceStore.BroadcastState> broadcastStates = presenceStore.getBroadcastStates(roomIds);
 
         return rooms.stream()
                 .map(room -> roomMapper.toRoomResponse(
                         room,
                         hostNames.getOrDefault(room.getHostId(), "Host"),
                         countsByRoom.getOrDefault(room.getId(), 0L),
-                        presenceStore.getBroadcastState(room.getId())
+                        Optional.ofNullable(broadcastStates.get(room.getId()))
                 ))
                 .toList();
     }

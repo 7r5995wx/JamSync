@@ -80,11 +80,17 @@ class PostgresTestcontainersIT {
 
     @Test
     void flywayHistoryAndPartialUniqueConstraintsShouldHoldInPostgres() {
-        Integer appliedV1 = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '1' AND success = TRUE",
+        Integer appliedMigrations = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('1', '2') AND success = TRUE",
                 Integer.class
         );
-        assertEquals(1, appliedV1);
+        assertEquals(2, appliedMigrations);
+
+        Integer perfIndexes = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM pg_indexes WHERE indexname IN ('idx_listening_rooms_upper_room_code', 'idx_users_lower_email', 'idx_users_lower_username', 'idx_room_participants_room_active_joined')",
+                Integer.class
+        );
+        assertEquals(4, perfIndexes);
 
         User host = userRepository.save(User.builder()
                 .username("tc_host_" + UUID.randomUUID().toString().substring(0, 8))
