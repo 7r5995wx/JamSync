@@ -36,9 +36,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        String[] sanitizedOrigins = allowedOrigins.stream()
-                .map(String::trim)
-                .filter(origin -> !origin.isBlank())
+        String[] sanitizedOrigins = SecurityConfig.sanitizeAllowedOrigins(allowedOrigins)
                 .toArray(String[]::new);
 
         registry.setErrorHandler(new StompSubProtocolErrorHandler() {
@@ -69,11 +67,12 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         });
 
         registry.addEndpoint("/ws")
-                .setAllowedOriginPatterns(sanitizedOrigins)
-                .withSockJS();
+                .setAllowedOrigins(sanitizedOrigins)
+                .withSockJS()
+                .setSessionCookieNeeded(false);
 
         registry.addEndpoint("/ws-native")
-                .setAllowedOriginPatterns(sanitizedOrigins);
+                .setAllowedOrigins(sanitizedOrigins);
     }
 
     @Override

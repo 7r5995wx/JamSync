@@ -94,7 +94,7 @@ Configure `LIVEKIT_PUBLIC_URL`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_A
    3. **Hibernate JPA** validates schema (`ddl-auto: validate`).
    4. **Redis (`Lettuce`)** configures authenticated connectivity (`timeout=3s`, `connect-timeout=3s`).
    5. **`ProductionSecurityValidator`** verifies `JWT_SECRET`, `PGHOST`, `REDISHOST`, `REDISPORT`, `REDISPASSWORD`, `CORS_ALLOWED_ORIGINS`, `FRONTEND_BASE_URL`, `LIVEKIT_PUBLIC_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and `LIVEKIT_TOKEN_TTL_SECONDS`. Missing/insecure values abort startup immediately.
-   6. **Tomcat** binds `0.0.0.0:${PORT}` with `server.shutdown: graceful` (`20s` drain timeout) and `forward-headers-strategy: framework`.
+   6. **Tomcat** binds `0.0.0.0:${PORT}` with `server.shutdown: graceful` (`20s` drain timeout) and `forward-headers-strategy: native` (`RemoteIpValve` trusting internal proxy IPs). See [PRODUCTION_NETWORKING.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/PRODUCTION_NETWORKING.md) for full CORS, HSTS, and WebSocket configuration.
 
 ---
 

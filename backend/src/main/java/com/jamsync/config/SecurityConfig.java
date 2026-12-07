@@ -52,6 +52,9 @@ public class SecurityConfig {
                 .headers(headers -> headers
                         .contentTypeOptions(Customizer.withDefaults())
                         .frameOptions(frame -> frame.deny())
+                        .httpStrictTransportSecurity(hsts -> hsts
+                                .includeSubDomains(true)
+                                .maxAgeInSeconds(31536000))
                         .referrerPolicy(referrer -> referrer
                                 .policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
                 )
@@ -107,18 +110,64 @@ public class SecurityConfig {
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
-        CorsConfiguration config = new CorsConfiguration();
-        List<String> sanitizedOrigins = allowedOrigins.stream()
+        List<String> sanitizedOrigins = sanitizeAllowedOrigins(allowedOrigins);
+
+        // REST API uses stateless Authorization: Bearer headers (no cookies), so credentials are disabled.
+        CorsConfiguration apiConfig = buildCorsConfiguration(
+                sanitizedOrigins,
+                List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"),
+                false
+        );
+
+        // SockJS cross-origin /ws/info XHR probes set xhr.withCredentials=true; restrict to explicit origins only.
+        CorsConfiguration sockJsConfig = buildCorsConfiguration(
+                sanitizedOrigins,
+                List.of("GET", "POST", "OPTIONS"),
+                true
+        );
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/ws/**", sockJsConfig);
+        source.registerCorsConfiguration("/**", apiConfig);
+        return source;
+    }
+
+    public static List<String> sanitizeAllowedOrigins(List<String> rawOrigins) {
+        if (rawOrigins == null) {
+            return List.of();
+        }
+        return rawOrigins.stream()
                 .map(String::trim)
                 .filter(origin -> !origin.isBlank())
+                .peek(origin -> {
+                    if (origin.contains("*")) {
+                        throw new IllegalStateException("Wildcard CORS origins are not allowed: " + origin);
+                    }
+                })
                 .toList();
-        config.setAllowedOriginPatterns(sanitizedOrigins);
-        config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("*"));
+    }
+
+    private CorsConfiguration buildCorsConfiguration(
+            List<String> origins,
+            List<String> methods,
+            boolean allowCredentials
+    ) {
+        CorsConfiguration config = new CorsConfiguration();
+        config.setAllowedOrigins(origins);
+        config.setAllowedMethods(methods);
+        config.setAllowedHeaders(List.of(
+                "Authorization",
+                "Content-Type",
+                "Accept",
+                "Origin",
+                "X-Requested-With",
+                "X-Correlation-Id",
+                "X-Request-Id",
+                "Cache-Control"
+        ));
         config.setExposedHeaders(List.of("X-Correlation-Id", "X-Request-Id"));
-        config.setAllowCredentials(true);
-        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/**", config);
-        return source;
+        config.setAllowCredentials(allowCredentials);
+        config.setMaxAge(3600L);
+        return config;
     }
 }

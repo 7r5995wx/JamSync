@@ -5,6 +5,7 @@ This guide covers the **JamSync** backend deployment architecture on **Railway**
 - [docs/RAILWAY_REDIS.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/RAILWAY_REDIS.md)
 - [docs/RAILWAY_BACKEND_DEPLOYMENT.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/RAILWAY_BACKEND_DEPLOYMENT.md)
 - [docs/VERCEL_DEPLOYMENT.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/VERCEL_DEPLOYMENT.md) *(Next.js frontend hosted separately on Vercel; provides `CORS_ALLOWED_ORIGINS` and `FRONTEND_BASE_URL`)*
+- [docs/PRODUCTION_NETWORKING.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/PRODUCTION_NETWORKING.md) *(Domain mapping, HTTPS/HSTS, CORS, STOMP/WebSocket security, CSP, and env matrix)*
 
 > [!IMPORTANT]
 > Local validation only has been performed. No Railway project, database, Redis instance, or public domain has been provisioned or deployed without explicit approval.
@@ -59,7 +60,7 @@ flowchart LR
   - Runtime stage (`eclipse-temurin:21-jre-jammy`, Debian `glibc`) runs as non-root `jamsync` with `-XX:MaxRAMPercentage=75.0` and avoids Alpine `musl` IPv6 DNS issues against Railway's `*.railway.internal` WireGuard mesh.
 - **Dynamic Port & Reverse Proxy**:
   - [application.yml](file:///Users/vishalkumar/Desktop/Projects/JamSync/backend/src/main/resources/application.yml) binds `server.port: ${PORT:${SERVER_PORT:8080}}` cleanly without hardcoding a public port.
-  - [application-prod.yml](file:///Users/vishalkumar/Desktop/Projects/JamSync/backend/src/main/resources/application-prod.yml) enables `server.forward-headers-strategy: framework` for Railway's HTTPS reverse proxy.
+  - [application-prod.yml](file:///Users/vishalkumar/Desktop/Projects/JamSync/backend/src/main/resources/application-prod.yml) enables `server.forward-headers-strategy: native` (Tomcat `RemoteIpValve` trusting internal private proxy IPs only) for Railway's HTTPS reverse proxy.
 
 ---
 

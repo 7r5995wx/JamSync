@@ -6,8 +6,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -29,6 +31,7 @@ public class ProductionSecurityValidator implements InitializingBean {
 
     private final String jwtSecret;
     private final LiveKitConfig.LiveKitProperties liveKitProperties;
+    private final LiveKitConfig.IceProperties iceProperties;
     private final String datasourceUrl;
     private final String redisHost;
     private final int redisPort;
@@ -41,7 +44,7 @@ public class ProductionSecurityValidator implements InitializingBean {
             String jwtSecret,
             LiveKitConfig.LiveKitProperties liveKitProperties
     ) {
-        this(jwtSecret, liveKitProperties, null, null, 6379, null, null, null, false);
+        this(jwtSecret, liveKitProperties, null, null, null, 6379, null, null, null, false);
     }
 
     public ProductionSecurityValidator(
@@ -52,13 +55,27 @@ public class ProductionSecurityValidator implements InitializingBean {
             List<String> allowedOrigins,
             String frontendBaseUrl
     ) {
-        this(jwtSecret, liveKitProperties, datasourceUrl, redisHost, 6379, "prod-redis-pass", allowedOrigins, frontendBaseUrl, true);
+        this(jwtSecret, liveKitProperties, null, datasourceUrl, redisHost, 6379, "prod-redis-pass", allowedOrigins, frontendBaseUrl, true);
+    }
+
+    public ProductionSecurityValidator(
+            String jwtSecret,
+            LiveKitConfig.LiveKitProperties liveKitProperties,
+            String datasourceUrl,
+            String redisHost,
+            int redisPort,
+            String redisPassword,
+            List<String> allowedOrigins,
+            String frontendBaseUrl
+    ) {
+        this(jwtSecret, liveKitProperties, null, datasourceUrl, redisHost, redisPort, redisPassword, allowedOrigins, frontendBaseUrl, true);
     }
 
     @Autowired
     public ProductionSecurityValidator(
             @Value("${jamsync.jwt.secret}") String jwtSecret,
             LiveKitConfig.LiveKitProperties liveKitProperties,
+            LiveKitConfig.IceProperties iceProperties,
             @Value("${spring.datasource.url:}") String datasourceUrl,
             @Value("${spring.data.redis.host:}") String redisHost,
             @Value("${spring.data.redis.port:6379}") int redisPort,
@@ -66,12 +83,13 @@ public class ProductionSecurityValidator implements InitializingBean {
             @Value("${jamsync.cors.allowed-origins:}") List<String> allowedOrigins,
             @Value("${jamsync.room.frontend-base-url:}") String frontendBaseUrl
     ) {
-        this(jwtSecret, liveKitProperties, datasourceUrl, redisHost, redisPort, redisPassword, allowedOrigins, frontendBaseUrl, true);
+        this(jwtSecret, liveKitProperties, iceProperties, datasourceUrl, redisHost, redisPort, redisPassword, allowedOrigins, frontendBaseUrl, true);
     }
 
     private ProductionSecurityValidator(
             String jwtSecret,
             LiveKitConfig.LiveKitProperties liveKitProperties,
+            LiveKitConfig.IceProperties iceProperties,
             String datasourceUrl,
             String redisHost,
             int redisPort,
@@ -82,6 +100,7 @@ public class ProductionSecurityValidator implements InitializingBean {
     ) {
         this.jwtSecret = jwtSecret;
         this.liveKitProperties = liveKitProperties;
+        this.iceProperties = iceProperties;
         this.datasourceUrl = datasourceUrl;
         this.redisHost = redisHost;
         this.redisPort = redisPort;
@@ -172,19 +191,61 @@ public class ProductionSecurityValidator implements InitializingBean {
             throw new IllegalStateException(
                     "Invalid production REDISPASSWORD: must be configured for Railway authenticated Redis");
         }
-        boolean hasValidCors = allowedOrigins != null && allowedOrigins.stream()
+        if (iceProperties != null) {
+            String turnUrl = iceProperties.turnUrl();
+            if (turnUrl != null && !turnUrl.isBlank() && isLoopbackReference(turnUrl)) {
+                throw new IllegalStateException(
+                        "Invalid production JAMSYNC_TURN_URL: local Coturn/loopback hosts are not allowed in production");
+            }
+            String stunUrl = iceProperties.stunUrl();
+            if (stunUrl != null && !stunUrl.isBlank() && isLoopbackReference(stunUrl)) {
+                throw new IllegalStateException(
+                        "Invalid production JAMSYNC_STUN_URL: loopback hosts are not allowed in production");
+            }
+        }
+
+        List<String> nonBlankOrigins = allowedOrigins == null ? List.of() : allowedOrigins.stream()
                 .filter(origin -> origin != null && !origin.isBlank())
-                .allMatch(origin -> !"*".equals(origin.trim()) && origin.trim().startsWith("https://"))
-                && allowedOrigins.stream().anyMatch(origin -> origin != null && !origin.isBlank());
-        if (!hasValidCors) {
+                .map(String::trim)
+                .toList();
+        if (nonBlankOrigins.isEmpty() || !nonBlankOrigins.stream().allMatch(ProductionSecurityValidator::isValidHttpsOrigin)) {
             throw new IllegalStateException(
-                    "Invalid production CORS_ALLOWED_ORIGINS: must specify explicit https:// frontend origin(s)");
+                    "Invalid production CORS_ALLOWED_ORIGINS: must specify explicit https:// frontend origin(s) without wildcards, paths, or loopback hosts");
         }
-        if (frontendBaseUrl == null || frontendBaseUrl.isBlank()
-                || !frontendBaseUrl.trim().startsWith("https://")
-                || frontendBaseUrl.toLowerCase().contains("localhost")) {
+
+        if (!isValidHttpsOrigin(frontendBaseUrl != null ? frontendBaseUrl.trim() : null)) {
             throw new IllegalStateException(
-                    "Invalid production FRONTEND_BASE_URL: must use a public https:// URL");
+                    "Invalid production FRONTEND_BASE_URL: must use an explicit public https:// origin without trailing slash or loopback host");
         }
+    }
+
+    static boolean isValidHttpsOrigin(String candidate) {
+        if (candidate == null || candidate.isBlank() || candidate.contains("*")) {
+            return false;
+        }
+        try {
+            URI uri = URI.create(candidate);
+            if (!"https".equals(uri.getScheme())) {
+                return false;
+            }
+            String host = uri.getHost();
+            if (host == null || host.isBlank() || isLoopbackReference(host)) {
+                return false;
+            }
+            if (uri.getRawUserInfo() != null
+                    || (uri.getRawPath() != null && !uri.getRawPath().isEmpty())
+                    || uri.getRawQuery() != null
+                    || uri.getRawFragment() != null) {
+                return false;
+            }
+            return true;
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    private static boolean isLoopbackReference(String value) {
+        String lower = value.toLowerCase(Locale.ROOT);
+        return lower.contains("localhost") || lower.contains("127.0.0.1") || lower.contains("::1");
     }
 }

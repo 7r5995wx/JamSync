@@ -204,6 +204,63 @@ class ProductionSecurityValidatorTest {
         );
         assertThrows(IllegalStateException.class, wildcardCors::validateConfiguration);
 
+        // Wildcard Vercel preview subdomain pattern -> must fail cleanly
+        ProductionSecurityValidator wildcardSubdomainCors = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                "jdbc:postgresql://postgres.railway.internal:5432/railway?sslmode=prefer",
+                "redis.railway.internal",
+                List.of("https://*.vercel.app"),
+                "https://jamsync.vercel.app"
+        );
+        assertThrows(IllegalStateException.class, wildcardSubdomainCors::validateConfiguration);
+
+        // Missing or trailing-slash CORS origins -> must fail cleanly
+        ProductionSecurityValidator emptyCors = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                "jdbc:postgresql://postgres.railway.internal:5432/railway?sslmode=prefer",
+                "redis.railway.internal",
+                List.of(),
+                "https://jamsync.vercel.app"
+        );
+        assertThrows(IllegalStateException.class, emptyCors::validateConfiguration);
+
+        ProductionSecurityValidator trailingSlashCors = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                "jdbc:postgresql://postgres.railway.internal:5432/railway?sslmode=prefer",
+                "redis.railway.internal",
+                List.of("https://jamsync.vercel.app/"),
+                "https://jamsync.vercel.app"
+        );
+        assertThrows(IllegalStateException.class, trailingSlashCors::validateConfiguration);
+
+        // Insecure http:// or missing FRONTEND_BASE_URL -> must fail cleanly
+        ProductionSecurityValidator httpFrontend = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                "jdbc:postgresql://postgres.railway.internal:5432/railway?sslmode=prefer",
+                "redis.railway.internal",
+                List.of("https://jamsync.vercel.app"),
+                "http://jamsync.vercel.app"
+        );
+        assertThrows(IllegalStateException.class, httpFrontend::validateConfiguration);
+
+        // Loopback Coturn URL accidentally set in prod -> must fail cleanly
+        ProductionSecurityValidator localTurnInProd = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                new LiveKitConfig.IceProperties("stun:stun.l.google.com:19302", "turn:localhost:3478", "u", "p"),
+                "jdbc:postgresql://postgres.railway.internal:5432/railway?sslmode=prefer",
+                "redis.railway.internal",
+                6379,
+                "secret-redis-password",
+                List.of("https://jamsync.vercel.app"),
+                "https://jamsync.vercel.app"
+        );
+        assertThrows(IllegalStateException.class, localTurnInProd::validateConfiguration);
+
         // Missing REDISPASSWORD or invalid port in prod -> must fail cleanly
         ProductionSecurityValidator missingRedisPassword = new ProductionSecurityValidator(
                 validJwt,

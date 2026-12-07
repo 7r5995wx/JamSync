@@ -101,16 +101,18 @@ All browser-visible Next.js env variables use the `NEXT_PUBLIC_*` prefix and are
 
 ## 11. Security Configuration
 
-- **Current Headers** ([next.config.ts](file:///Users/vishalkumar/Desktop/Projects/JamSync/frontend/next.config.ts)):
+- **Current Headers** ([next.config.ts](file:///Users/vishalkumar/Desktop/Projects/JamSync/frontend/next.config.ts) & [securityHeaders.ts](file:///Users/vishalkumar/Desktop/Projects/JamSync/frontend/src/lib/securityHeaders.ts)):
+  - `Content-Security-Policy` (or `Content-Security-Policy-Report-Only` when `NEXT_CSP_REPORT_ONLY=true`) derived automatically from `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL`, and `NEXT_PUBLIC_LIVEKIT_URL` with zero `unsafe-eval` or origin wildcards
+  - `Strict-Transport-Security: max-age=31536000; includeSubDomains` when `x-forwarded-proto: https`
   - `X-Content-Type-Options: nosniff`
   - `X-Frame-Options: DENY` *(clickjacking protection)*
   - `Referrer-Policy: strict-origin-when-cross-origin`
-  - `Permissions-Policy: camera=(), microphone=(), geolocation=()` *(aligns with no-microphone JamSync architecture)*
+  - `Permissions-Policy: camera=(), microphone=(), geolocation=(), display-capture=(self)` *(aligns with no-microphone tab audio capture)*
 - **HTTPS & Tokens**:
   - Vercel enforces TLS termination (`https://`) automatically.
   - Auth tokens are currently stored in `localStorage` (`jamsync_access_token`) for cross-origin Railway bearer auth; no `dangerouslySetInnerHTML` sinks exist in `frontend/src/`.
-- **Production CSP & CORS Requirements (To Finalize in Milestone 26)**:
-  - Once final Vercel custom/default domain (`FRONTEND_BASE_URL`), Railway domain (`NEXT_PUBLIC_API_URL`), and LiveKit Cloud URL (`NEXT_PUBLIC_LIVEKIT_URL`) are known, configure a strict `Content-Security-Policy` allowing `connect-src 'self' https://<railway-domain> wss://<railway-domain> https://<project>.livekit.cloud wss://<project>.livekit.cloud` and lock Railway `CORS_ALLOWED_ORIGINS` strictly to exact `https://` frontend origins.
+- **Production Networking, CORS & CSP Runbook**:
+  - See [docs/PRODUCTION_NETWORKING.md](file:///Users/vishalkumar/Desktop/Projects/JamSync/docs/PRODUCTION_NETWORKING.md) for the complete domain matrix, exact `CORS_ALLOWED_ORIGINS` validation rules, SockJS vs. REST credentials handling, and CSP staged rollout.
 
 ---
 

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ApiClientError, formatClientError, resolveApiBaseUrl } from "../src/lib/api";
 import { classifyStompErrorMessage, resolveSockJsUrl } from "../src/lib/ws";
+import { buildContentSecurityPolicy, buildSecurityHeaderEntries } from "../src/lib/securityHeaders";
 
 test("ApiClientError and formatClientError attach correlation IDs without exposing secrets", () => {
   const errWithCorrelation = new ApiClientError(
@@ -55,4 +56,51 @@ test("resolveApiBaseUrl and resolveSockJsUrl normalize trailing slashes, transla
     () => resolveSockJsUrl("ws://api.jamsync.example/ws", "https://api.jamsync.example", "https:"),
     /Insecure WebSocket URL/i
   );
+});
+
+test("buildContentSecurityPolicy derives narrow prod connect-src without unsafe-eval or wildcards", () => {
+  const prodCsp = buildContentSecurityPolicy({
+    nodeEnv: "production",
+    apiUrl: "https://jamsync-backend.up.railway.app/",
+    wsUrl: "https://jamsync-backend.up.railway.app/ws",
+    livekitUrl: "wss://jamsync.livekit.cloud/",
+  });
+
+  assert.equal(prodCsp.headerName, "Content-Security-Policy");
+  assert.doesNotMatch(prodCsp.value, /unsafe-eval/);
+  assert.doesNotMatch(prodCsp.value, /\*/);
+  assert.doesNotMatch(prodCsp.value, /http:\/\//);
+  assert.doesNotMatch(prodCsp.value, /ws:\/\//);
+  assert.match(prodCsp.value, /https:\/\/jamsync-backend\.up\.railway\.app/);
+  assert.match(prodCsp.value, /wss:\/\/jamsync-backend\.up\.railway\.app/);
+  assert.match(prodCsp.value, /wss:\/\/jamsync\.livekit\.cloud/);
+  assert.match(prodCsp.value, /https:\/\/jamsync\.livekit\.cloud/);
+  assert.match(prodCsp.value, /upgrade-insecure-requests/);
+
+  const reportOnly = buildContentSecurityPolicy({
+    nodeEnv: "production",
+    apiUrl: "https://jamsync-backend.up.railway.app",
+    livekitUrl: "wss://jamsync.livekit.cloud",
+    cspReportOnly: true,
+  });
+  assert.equal(reportOnly.headerName, "Content-Security-Policy-Report-Only");
+});
+
+test("buildSecurityHeaderEntries supports local development without upgrade-insecure-requests and sets Permissions-Policy", () => {
+  const localHeaders = buildSecurityHeaderEntries({
+    nodeEnv: "production",
+    apiUrl: "http://localhost:8080",
+    wsUrl: "http://localhost:8080/ws",
+    livekitUrl: "ws://localhost:7880",
+  });
+
+  const csp = localHeaders.find((h) => h.key === "Content-Security-Policy");
+  assert.ok(csp);
+  assert.doesNotMatch(csp.value, /upgrade-insecure-requests/);
+  assert.match(csp.value, /http:\/\/localhost:8080/);
+  assert.match(csp.value, /http:\/\/127\.0\.0\.1:8080/);
+  assert.match(csp.value, /ws:\/\/localhost:7880/);
+
+  const permissions = localHeaders.find((h) => h.key === "Permissions-Policy");
+  assert.equal(permissions?.value, "camera=(), microphone=(), geolocation=(), display-capture=(self)");
 });

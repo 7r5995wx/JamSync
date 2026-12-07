@@ -1,18 +1,22 @@
 import type { NextConfig } from "next";
+import { buildSecurityHeaderEntries } from "./src/lib/securityHeaders";
 
 const nextConfig: NextConfig = {
   output: "standalone",
   async headers() {
+    const cspReportOnly = process.env.NEXT_CSP_REPORT_ONLY === "true";
     return [
       {
         source: "/(.*)",
+        headers: buildSecurityHeaderEntries({ cspReportOnly }),
+      },
+      {
+        source: "/(.*)",
+        has: [{ type: "header", key: "x-forwarded-proto", value: "https" }],
         headers: [
-          { key: "X-Content-Type-Options", value: "nosniff" },
-          { key: "X-Frame-Options", value: "DENY" },
-          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           {
-            key: "Permissions-Policy",
-            value: "camera=(), microphone=(), geolocation=()",
+            key: "Strict-Transport-Security",
+            value: "max-age=31536000; includeSubDomains",
           },
         ],
       },
