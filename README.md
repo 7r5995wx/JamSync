@@ -141,7 +141,7 @@ Integration tests in `JamSyncApiIntegrationTest` verify registration, login, gue
 
 `.github/workflows/ci.yml` runs on pushes to `main` and development branches as well as pull requests targeting `main`:
 - **Backend**: Java 21 (Temurin) + Maven cache → `cd backend && ./mvnw -B verify` (Surefire + Postgres/Redis Testcontainers)
-- **Frontend**: Node.js 20 + npm cache (`frontend/package-lock.json`) → `npm ci`, `npm test`, `npx tsc --noEmit`, and `npm run build`
+- **Frontend**: Node.js 26 + npm cache (`frontend/package-lock.json`) → `npm ci`, `npm test`, `npx tsc --noEmit`, and `npm run build`
 
 ### Two-Browser End-to-End Audio Verification
 

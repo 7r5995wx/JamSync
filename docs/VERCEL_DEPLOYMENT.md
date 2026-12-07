@@ -20,7 +20,7 @@ This guide documents **JamSync's** Next.js frontend deployment architecture on *
 1. Sign in to `https://vercel.com/` and click **Add New → Project**.
 2. Import GitHub repository `7r5995wx/JamSync`.
 3. Set project name to **`jamsync`** and **Root Directory** to `frontend`.
-4. Confirm build/install commands match [vercel.json](file:///Users/vishalkumar/Desktop/Projects/JamSync/frontend/vercel.json) and Node.js version matches `20.x` ([package.json](file:///Users/vishalkumar/Desktop/Projects/JamSync/frontend/package.json)).
+4. Confirm build/install commands match [vercel.json](file:///Users/vishalkumar/Desktop/Projects/JamSync/frontend/vercel.json) and Node.js version matches `26.x` ([package.json](file:///Users/vishalkumar/Desktop/Projects/JamSync/frontend/package.json)).
 
 ---
 
@@ -47,7 +47,7 @@ This guide documents **JamSync's** Next.js frontend deployment architecture on *
 | Install Command | `npm ci` | Deterministic lockfile install |
 | Build Command | `npm run build` | `next build` |
 | Output Directory | Next.js default (`.next`) | Managed by Vercel Next.js builder |
-| Node.js Version | `20.x` | Pinned in [package.json](file:///Users/vishalkumar/Desktop/Projects/JamSync/frontend/package.json) `engines.node` |
+| Node.js Version | `26.x` | Pinned in [package.json](file:///Users/vishalkumar/Desktop/Projects/JamSync/frontend/package.json) `engines.node` |
 
 ---
 
