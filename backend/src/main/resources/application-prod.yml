@@ -1,9 +1,9 @@
 # Production profile for Railway (PostgreSQL + Redis + Spring Boot) paired with Vercel frontend & LiveKit Cloud
 spring:
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${PGHOST}:${PGPORT:5432}/${PGDATABASE:railway}?sslmode=${PGSSLMODE:prefer}}
-    username: ${SPRING_DATASOURCE_USERNAME:${PGUSER}}
-    password: ${SPRING_DATASOURCE_PASSWORD:${PGPASSWORD}}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${PGHOST:}:${PGPORT:5432}/${PGDATABASE:railway}?sslmode=${PGSSLMODE:prefer}}
+    username: ${SPRING_DATASOURCE_USERNAME:${PGUSER:}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${PGPASSWORD:}}
     driver-class-name: org.postgresql.Driver
     hikari:
       pool-name: jamsync-hikari
@@ -20,7 +20,7 @@ spring:
     locations: classpath:db/migration
   data:
     redis:
-      host: ${SPRING_DATA_REDIS_HOST:${REDISHOST:localhost}}
+      host: ${SPRING_DATA_REDIS_HOST:${REDISHOST:}}
       port: ${SPRING_DATA_REDIS_PORT:${REDISPORT:6379}}
       username: ${SPRING_DATA_REDIS_USERNAME:${REDISUSER:default}}
       password: ${SPRING_DATA_REDIS_PASSWORD:${REDISPASSWORD:}}

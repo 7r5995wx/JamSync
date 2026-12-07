@@ -5,11 +5,12 @@ COPY .mvn .mvn
 COPY mvnw .
 RUN chmod +x mvnw
 COPY src src
-RUN apk add --no-cache maven && mvn -B -DskipTests package
+RUN apk add --no-cache maven && ./mvnw -B -DskipTests package
 
-FROM eclipse-temurin:21-jre-alpine
+# Debian/glibc JRE avoids Alpine musl IPv6 DNS issues on Railway private networking (*.railway.internal)
+FROM eclipse-temurin:21-jre-jammy
 WORKDIR /app
-RUN addgroup -S jamsync && adduser -S jamsync -G jamsync
+RUN groupadd -r jamsync && useradd -r -g jamsync jamsync
 COPY --from=build /app/target/*.jar app.jar
 USER jamsync
 EXPOSE 8080

@@ -1,16 +1,18 @@
 package com.jamsync.config;
 
 import org.springframework.beans.factory.InitializingBean;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Set;
 
 /**
  * Prevents the backend from booting in the {@code prod} profile with well-known
- * local development secrets or loopback streaming URLs.
+ * local development secrets, missing database/Redis mappings, or loopback streaming/frontend URLs.
  */
 @Component
 @Profile("prod")
@@ -27,13 +29,47 @@ public class ProductionSecurityValidator implements InitializingBean {
 
     private final String jwtSecret;
     private final LiveKitConfig.LiveKitProperties liveKitProperties;
+    private final String datasourceUrl;
+    private final String redisHost;
+    private final List<String> allowedOrigins;
+    private final String frontendBaseUrl;
+    private final boolean validateInfraBindings;
 
     public ProductionSecurityValidator(
-            @Value("${jamsync.jwt.secret}") String jwtSecret,
+            String jwtSecret,
             LiveKitConfig.LiveKitProperties liveKitProperties
+    ) {
+        this(jwtSecret, liveKitProperties, null, null, null, null, false);
+    }
+
+    @Autowired
+    public ProductionSecurityValidator(
+            @Value("${jamsync.jwt.secret}") String jwtSecret,
+            LiveKitConfig.LiveKitProperties liveKitProperties,
+            @Value("${spring.datasource.url:}") String datasourceUrl,
+            @Value("${spring.data.redis.host:}") String redisHost,
+            @Value("${jamsync.cors.allowed-origins:}") List<String> allowedOrigins,
+            @Value("${jamsync.room.frontend-base-url:}") String frontendBaseUrl
+    ) {
+        this(jwtSecret, liveKitProperties, datasourceUrl, redisHost, allowedOrigins, frontendBaseUrl, true);
+    }
+
+    private ProductionSecurityValidator(
+            String jwtSecret,
+            LiveKitConfig.LiveKitProperties liveKitProperties,
+            String datasourceUrl,
+            String redisHost,
+            List<String> allowedOrigins,
+            String frontendBaseUrl,
+            boolean validateInfraBindings
     ) {
         this.jwtSecret = jwtSecret;
         this.liveKitProperties = liveKitProperties;
+        this.datasourceUrl = datasourceUrl;
+        this.redisHost = redisHost;
+        this.allowedOrigins = allowedOrigins;
+        this.frontendBaseUrl = frontendBaseUrl;
+        this.validateInfraBindings = validateInfraBindings;
     }
 
     @Override
@@ -88,6 +124,40 @@ public class ProductionSecurityValidator implements InitializingBean {
         if (liveKitProperties.tokenTtlSeconds() <= 0) {
             throw new IllegalStateException(
                     "Invalid production LIVEKIT_TOKEN_TTL_SECONDS: must be greater than 0");
+        }
+
+        if (validateInfraBindings) {
+            validateProductionBindings();
+        }
+    }
+
+    private void validateProductionBindings() {
+        if (datasourceUrl == null || datasourceUrl.isBlank()
+                || datasourceUrl.contains("jdbc:postgresql://:")
+                || datasourceUrl.toLowerCase().contains("localhost")
+                || datasourceUrl.toLowerCase().contains("127.0.0.1")) {
+            throw new IllegalStateException(
+                    "Invalid production PostgreSQL datasource URL: configure PGHOST/PGUSER/PGPASSWORD or SPRING_DATASOURCE_URL");
+        }
+        if (redisHost == null || redisHost.isBlank()
+                || redisHost.equalsIgnoreCase("localhost")
+                || redisHost.equals("127.0.0.1")) {
+            throw new IllegalStateException(
+                    "Invalid production Redis host: configure REDISHOST or SPRING_DATA_REDIS_HOST without loopback defaults");
+        }
+        boolean hasValidCors = allowedOrigins != null && allowedOrigins.stream()
+                .filter(origin -> origin != null && !origin.isBlank())
+                .allMatch(origin -> !"*".equals(origin.trim()) && origin.trim().startsWith("https://"))
+                && allowedOrigins.stream().anyMatch(origin -> origin != null && !origin.isBlank());
+        if (!hasValidCors) {
+            throw new IllegalStateException(
+                    "Invalid production CORS_ALLOWED_ORIGINS: must specify explicit https:// frontend origin(s)");
+        }
+        if (frontendBaseUrl == null || frontendBaseUrl.isBlank()
+                || !frontendBaseUrl.trim().startsWith("https://")
+                || frontendBaseUrl.toLowerCase().contains("localhost")) {
+            throw new IllegalStateException(
+                    "Invalid production FRONTEND_BASE_URL: must use a public https:// URL");
         }
     }
 }

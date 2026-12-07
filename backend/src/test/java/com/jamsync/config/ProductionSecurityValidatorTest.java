@@ -148,4 +148,60 @@ class ProductionSecurityValidatorTest {
         assertEquals("wss://jamsync.livekit.cloud", token.livekitUrl());
         assertTrue(token.iceServers().isEmpty());
     }
+
+    @Test
+    void shouldValidateRailwayPostgresRedisCorsAndFrontendBindingsInProd() {
+        LiveKitConfig.LiveKitProperties validLk = new LiveKitConfig.LiveKitProperties(
+                "wss://jamsync.livekit.cloud",
+                "wss://jamsync.livekit.cloud",
+                "APIprodKey123",
+                "prod-livekit-secret-key-at-least-32-chars",
+                14400L
+        );
+        String validJwt = "prod-jwt-signing-secret-key-at-least-32-bytes";
+
+        // Valid Railway private mesh hostnames + HTTPS Vercel origin
+        ProductionSecurityValidator validRailway = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                "jdbc:postgresql://postgres.railway.internal:5432/railway?sslmode=prefer",
+                "redis.railway.internal",
+                List.of("https://jamsync.vercel.app"),
+                "https://jamsync.vercel.app"
+        );
+        assertDoesNotThrow(validRailway::validateConfiguration);
+
+        // Missing PGHOST resolves to jdbc:postgresql://:5432/... -> must fail cleanly
+        ProductionSecurityValidator missingPgHost = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                "jdbc:postgresql://:5432/railway?sslmode=prefer",
+                "redis.railway.internal",
+                List.of("https://jamsync.vercel.app"),
+                "https://jamsync.vercel.app"
+        );
+        assertThrows(IllegalStateException.class, missingPgHost::validateConfiguration);
+
+        // Loopback or empty Redis host in prod -> must fail cleanly
+        ProductionSecurityValidator blankRedisHost = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                "jdbc:postgresql://postgres.railway.internal:5432/railway?sslmode=prefer",
+                "",
+                List.of("https://jamsync.vercel.app"),
+                "https://jamsync.vercel.app"
+        );
+        assertThrows(IllegalStateException.class, blankRedisHost::validateConfiguration);
+
+        // Wildcard CORS in prod -> must fail cleanly
+        ProductionSecurityValidator wildcardCors = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                "jdbc:postgresql://postgres.railway.internal:5432/railway?sslmode=prefer",
+                "redis.railway.internal",
+                List.of("*"),
+                "https://jamsync.vercel.app"
+        );
+        assertThrows(IllegalStateException.class, wildcardCors::validateConfiguration);
+    }
 }
