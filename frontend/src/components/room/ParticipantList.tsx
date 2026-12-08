@@ -1,9 +1,8 @@
 "use client";
 
-import { Crown, Shield, UserMinus, Users } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Crown, MoreHorizontal, Shield, UserMinus, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ParticipantResponse, ParticipantRole } from "@/types/jamsync";
 
 interface ParticipantListProps {
@@ -25,106 +24,164 @@ export function ParticipantList({
   onTransferHost,
   onUpdateRole,
 }: ParticipantListProps) {
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpenMenuId(null);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenMenuId(null);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    window.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      window.removeEventListener("keydown", handleEsc);
+    };
+  }, []);
+
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex items-center justify-between">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Users className="h-4 w-4 text-violet-400" />
-            Participants
-          </CardTitle>
-          <Badge variant="slate">
-            {participants.length} / {maxParticipants}
-          </Badge>
+    <section
+      ref={containerRef}
+      className="rounded-[4px] border border-[#F2EFE7]/16 bg-[#22251F]"
+    >
+      <div className="flex items-center justify-between border-b border-[#F2EFE7]/12 px-5 py-4">
+        <div className="flex items-center gap-2">
+          <Users className="h-4 w-4 text-[#D8E36A]" />
+          <h3 className="font-display text-xl text-[#F2EFE7]">In the Room</h3>
         </div>
-      </CardHeader>
-      <CardContent className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+        <span className="font-mono text-xs text-[#A6AA9A]">
+          {participants.length}/{maxParticipants}
+        </span>
+      </div>
+
+      <div className="lounge-scroll max-h-[380px] divide-y divide-[#F2EFE7]/10 overflow-y-auto px-5 py-2">
         {participants.map((p) => {
           const isSelf = p.id === currentParticipantId;
+          const menuOpen = openMenuId === p.id;
           return (
-            <div
-              key={p.id}
-              className="flex items-center justify-between gap-2 rounded-xl border border-white/5 bg-white/[0.03] px-3 py-2.5"
-            >
-              <div className="min-w-0 flex items-center gap-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-violet-600/40 to-fuchsia-600/40 text-xs font-bold text-white border border-white/10">
-                  {p.displayName.slice(0, 2).toUpperCase()}
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <p className="truncate text-sm font-medium text-white">
-                      {p.displayName} {isSelf && <span className="text-xs text-slate-400">(you)</span>}
-                    </p>
+            <div key={p.id} className="py-3 space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0 flex items-center gap-3">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] border border-[#F2EFE7]/16 bg-[#171916] font-mono text-xs font-semibold text-[#F2EFE7]">
+                    {p.displayName.slice(0, 2).toUpperCase()}
                   </div>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    {p.role === "HOST" && (
-                      <Badge variant="default" className="text-[10px] py-0 px-1.5">
-                        <Crown className="h-2.5 w-2.5" /> Host
-                      </Badge>
-                    )}
-                    {p.role === "CO_HOST" && (
-                      <Badge variant="emerald" className="text-[10px] py-0 px-1.5">
-                        <Shield className="h-2.5 w-2.5" /> Co-Host
-                      </Badge>
-                    )}
-                    {p.role === "LISTENER" && (
-                      <Badge variant="slate" className="text-[10px] py-0 px-1.5">
-                        {p.guest ? "Guest" : "Listener"}
-                      </Badge>
-                    )}
-                    <span
-                      className={`inline-block h-2 w-2 rounded-full ${
-                        p.connectionStatus === "CONNECTED"
-                          ? "bg-emerald-400"
-                          : p.connectionStatus === "RECONNECTING"
-                            ? "bg-amber-400 animate-pulse"
-                            : "bg-slate-500"
-                      }`}
-                      title={`Connection: ${p.connectionStatus}`}
-                    />
+
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <p className="truncate text-sm font-medium text-[#F2EFE7]">
+                        {p.displayName}
+                        {isSelf && (
+                          <span className="ml-1.5 font-mono text-[11px] text-[#A6AA9A]">(you)</span>
+                        )}
+                      </p>
+                      <span
+                        className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
+                          p.connectionStatus === "CONNECTED"
+                            ? "bg-[#D8E36A]"
+                            : p.connectionStatus === "RECONNECTING"
+                              ? "bg-[#C87552] animate-pulse"
+                              : "bg-[#A6AA9A]/50"
+                        }`}
+                        title={`Connection: ${p.connectionStatus}`}
+                      />
+                    </div>
+
+                    <div className="mt-1 flex items-center gap-1.5">
+                      {p.role === "HOST" && (
+                        <Badge variant="default" className="text-[10px] py-0 px-1.5">
+                          <Crown className="h-2.5 w-2.5" /> Host
+                        </Badge>
+                      )}
+                      {p.role === "CO_HOST" && (
+                        <Badge variant="emerald" className="text-[10px] py-0 px-1.5">
+                          <Shield className="h-2.5 w-2.5" /> Co-Host
+                        </Badge>
+                      )}
+                      {p.role === "LISTENER" && (
+                        <Badge variant="slate" className="text-[10px] py-0 px-1.5">
+                          {p.guest ? "Guest" : "Listener"}
+                        </Badge>
+                      )}
+                    </div>
                   </div>
                 </div>
+
+                {isHost && p.role !== "HOST" && (
+                  <button
+                    type="button"
+                    aria-label={`Manage ${p.displayName}`}
+                    aria-expanded={menuOpen}
+                    onClick={() => setOpenMenuId(menuOpen ? null : p.id)}
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] border transition-colors cursor-pointer ${
+                      menuOpen
+                        ? "border-[#D8E36A] bg-[#D8E36A]/15 text-[#D8E36A]"
+                        : "border-[#F2EFE7]/14 bg-[#171916] text-[#A6AA9A] hover:border-[#F2EFE7]/35 hover:text-[#F2EFE7]"
+                    }`}
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </button>
+                )}
               </div>
 
-              {isHost && p.role !== "HOST" && (
-                <div className="flex items-center gap-1 shrink-0">
+              {isHost && p.role !== "HOST" && menuOpen && (
+                <div
+                  role="menu"
+                  aria-label={`Moderation actions for ${p.displayName}`}
+                  className="flex flex-wrap gap-1.5 rounded-[3px] border border-[#F2EFE7]/16 bg-[#171916] p-1.5 text-xs"
+                >
                   {!p.guest && (
                     <>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        title={p.role === "CO_HOST" ? "Demote to Listener" : "Promote to Co-Host"}
-                        onClick={() => onUpdateRole(p.id, p.role === "CO_HOST" ? "LISTENER" : "CO_HOST")}
-                        className="h-7 px-2 text-xs"
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenMenuId(null);
+                          void onUpdateRole(p.id, p.role === "CO_HOST" ? "LISTENER" : "CO_HOST");
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#F2EFE7]/12 px-2.5 py-1.5 text-left text-[#F2EFE7] hover:border-[#D8E36A]/50 hover:bg-[#22251F] cursor-pointer"
                       >
-                        <Shield className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        title="Transfer Host Privileges"
-                        onClick={() => onTransferHost(p.id)}
-                        className="h-7 px-2 text-xs text-amber-300 hover:text-amber-200"
+                        <Shield className="h-3.5 w-3.5 text-[#D8E36A]" />
+                        {p.role === "CO_HOST" ? "Demote to Listener" : "Promote to Co-Host"}
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenMenuId(null);
+                          void onTransferHost(p.id);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#F2EFE7]/12 px-2.5 py-1.5 text-left text-[#F2EFE7] hover:border-[#C87552]/50 hover:bg-[#22251F] cursor-pointer"
                       >
-                        <Crown className="h-3.5 w-3.5" />
-                      </Button>
+                        <Crown className="h-3.5 w-3.5 text-[#C87552]" />
+                        Transfer Host
+                      </button>
                     </>
                   )}
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    title="Remove participant"
-                    onClick={() => onKick(p.id)}
-                    className="h-7 px-2 text-xs text-rose-400 hover:text-rose-300"
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenuId(null);
+                      void onKick(p.id);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#C87552]/40 px-2.5 py-1.5 text-left text-[#EEA687] hover:bg-[#C87552]/15 cursor-pointer"
                   >
-                    <UserMinus className="h-3.5 w-3.5" />
-                  </Button>
+                    <UserMinus className="h-3.5 w-3.5 text-[#C87552]" />
+                    Remove from Room
+                  </button>
                 </div>
               )}
             </div>
           );
         })}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

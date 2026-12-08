@@ -1,26 +1,79 @@
 @import "tailwindcss";
 
+@theme inline {
+  --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-instrument-serif), ui-serif, Georgia, Cambria, serif;
+  --font-mono: var(--font-ibm-plex-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 @layer base {
   :root {
-    --background: #07080d;
-    --foreground: #f8fafc;
-    --card: #0e111a;
-    --border: rgba(255, 255, 255, 0.08);
-    --accent: #8b5cf6;
+    --ink: #171916;
+    --charcoal: #22251f;
+    --charcoal-elevated: #2a2e26;
+    --paper: #f2efe7;
+    --lime: #d8e36a;
+    --terracotta: #c87552;
+    --muted: #a6aa9a;
+  }
+
+  html {
+    color-scheme: dark;
+    background-color: var(--ink);
   }
 
   body {
-    background-color: var(--background);
-    color: var(--foreground);
+    background-color: var(--ink);
+    color: var(--paper);
     font-feature-settings: "rlig" 1, "calt" 1;
   }
 }
 
-.studio-grid-bg {
-  background-image:
-    radial-gradient(circle at 20% 20%, rgba(139, 92, 246, 0.14), transparent 45%),
-    radial-gradient(circle at 80% 10%, rgba(16, 185, 129, 0.10), transparent 40%),
-    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+/* Tactile console range slider */
+input[type="range"].lounge-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  background: rgba(242, 239, 231, 0.16);
+  border-radius: 1px;
+  cursor: pointer;
+}
+
+input[type="range"].lounge-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 18px;
+  border-radius: 2px;
+  background: #d8e36a;
+  border: 1px solid #171916;
+  cursor: pointer;
+}
+
+input[type="range"].lounge-slider::-moz-range-thumb {
+  width: 14px;
+  height: 18px;
+  border-radius: 2px;
+  background: #d8e36a;
+  border: 1px solid #171916;
+  cursor: pointer;
+}
+
+/* Subtle editorial scrollbars inside feeds & rosters */
+.lounge-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.lounge-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.lounge-scroll::-webkit-scrollbar-thumb {
+  background: rgba(166, 170, 154, 0.25);
+  border-radius: 2px;
+}
+
+.lounge-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(166, 170, 154, 0.45);
 }

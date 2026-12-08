@@ -22,7 +22,12 @@ export function AudioVisualizer({ mediaStream, active }: AudioVisualizerProps) {
     let source: MediaStreamAudioSourceNode | null = null;
     let dataArray: Uint8Array<ArrayBuffer> | null = null;
 
-    if (mediaStream && active && mediaStream.getAudioTracks().length > 0 && typeof AudioContext !== "undefined") {
+    if (
+      mediaStream &&
+      active &&
+      mediaStream.getAudioTracks().length > 0 &&
+      typeof AudioContext !== "undefined"
+    ) {
       try {
         audioCtx = new AudioContext();
         if (audioCtx.state === "suspended") {
@@ -44,45 +49,50 @@ export function AudioVisualizer({ mediaStream, active }: AudioVisualizerProps) {
       const height = canvas.height;
       ctx.clearRect(0, 0, width, height);
 
-      const barCount = 44;
-      const gap = 4;
+      // Hairline center calibration rule
+      ctx.strokeStyle = "rgba(242, 239, 231, 0.08)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, height / 2);
+      ctx.lineTo(width, height / 2);
+      ctx.stroke();
+
+      const barCount = 48;
+      const gap = 5;
       const barWidth = (width - gap * (barCount - 1)) / barCount;
 
       if (analyser && dataArray) {
         analyser.getByteFrequencyData(dataArray);
       }
 
-      phase += 0.06;
+      phase += 0.05;
 
       for (let i = 0; i < barCount; i++) {
-        let normalized = 0.08;
+        let normalized = 0.06;
         if (analyser && dataArray) {
           const bin = Math.min(dataArray.length - 1, Math.floor((i / barCount) * dataArray.length));
-          normalized = Math.max(0.08, dataArray[bin] / 255);
+          normalized = Math.max(0.06, dataArray[bin] / 255);
         } else if (active) {
-          normalized = 0.16 + 0.14 * Math.abs(Math.sin(phase + i * 0.35));
+          normalized = 0.14 + 0.12 * Math.abs(Math.sin(phase + i * 0.35));
         } else {
-          normalized = 0.06 + 0.03 * Math.sin(phase * 0.5 + i * 0.4);
+          normalized = 0.05 + 0.02 * Math.sin(phase * 0.4 + i * 0.4);
         }
 
-        const barHeight = Math.max(4, normalized * (height - 8));
+        const barHeight = Math.max(3, normalized * (height - 12));
         const x = i * (barWidth + gap);
         const y = (height - barHeight) / 2;
 
-        const gradient = ctx.createLinearGradient(0, y, 0, y + barHeight);
-        if (active) {
-          gradient.addColorStop(0, "#a855f7");
-          gradient.addColorStop(0.5, "#ec4899");
-          gradient.addColorStop(1, "#10b981");
+        if (!active) {
+          ctx.fillStyle = "rgba(166, 170, 154, 0.24)";
+        } else if (normalized > 0.78) {
+          ctx.fillStyle = "#C87552"; // Terracotta analog peak
+        } else if (normalized > 0.36) {
+          ctx.fillStyle = "#D8E36A"; // Acid lime signal
         } else {
-          gradient.addColorStop(0, "rgba(148, 163, 184, 0.35)");
-          gradient.addColorStop(1, "rgba(148, 163, 184, 0.15)");
+          ctx.fillStyle = "#F2EFE7"; // Warm paper low-level floor
         }
 
-        ctx.fillStyle = gradient;
-        ctx.beginPath();
-        ctx.roundRect(x, y, barWidth, barHeight, 4);
-        ctx.fill();
+        ctx.fillRect(x, y, barWidth, barHeight);
       }
 
       animationId = requestAnimationFrame(render);
@@ -101,8 +111,12 @@ export function AudioVisualizer({ mediaStream, active }: AudioVisualizerProps) {
   }, [mediaStream, active]);
 
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-black/40 p-4">
-      <canvas ref={canvasRef} width={680} height={110} className="h-24 w-full" />
+    <div className="min-w-0 overflow-hidden rounded-[3px] border border-[#F2EFE7]/12 bg-[#171916] px-4 py-3">
+      <div className="mb-1.5 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.12em] text-[#A6AA9A]">
+        <span>Signal Monitor</span>
+        <span>{active ? "48 kHz Stereo" : "Idle"}</span>
+      </div>
+      <canvas ref={canvasRef} width={680} height={96} className="block h-20 w-full max-w-full" />
     </div>
   );
 }

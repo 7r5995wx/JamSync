@@ -4,9 +4,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Headphones, Users } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { formatClientError, getStoredIdentity, jamSyncApi } from "@/lib/api";
 import type { RoomResponse } from "@/types/jamsync";
@@ -66,62 +64,85 @@ export default function JoinRoomPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col bg-[#171916] text-[#F2EFE7]">
       <Navbar />
       <main className="flex flex-1 items-center justify-center px-4 py-12">
-        <Card className="w-full max-w-md">
-          <CardHeader className="text-center">
-            <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-              <Headphones className="h-6 w-6" />
+        {/* Warm Paper Guest Entry Pass */}
+        <div className="w-full max-w-md rounded-[4px] border border-[#171916] bg-[#F2EFE7] text-[#171916]">
+          <div className="border-b border-[#171916]/15 px-6 py-6">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-[#C87552]">
+                Guest Listening Pass
+              </span>
+              <Headphones className="h-4 w-4 text-[#171916]" />
             </div>
-            <CardTitle className="text-2xl">
-              {loadingPreview ? "Checking Listening Party..." : roomPreview ? roomPreview.name : "Join Listening Party"}
-            </CardTitle>
-            <CardDescription>
+            <h1 className="mt-2 font-display text-3xl leading-tight text-[#171916]">
+              {loadingPreview
+                ? "Checking Room Signal..."
+                : roomPreview
+                  ? roomPreview.name
+                  : "Enter Listening Room"}
+            </h1>
+            <p className="mt-1 text-xs text-[#171916]/75">
               {roomPreview
                 ? `Hosted by ${roomPreview.hostUsername} · ${roomPreview.roomCode}`
-                : "Enter your display name to tune in live."}
-            </CardDescription>
-          </CardHeader>
+                : "Choose the display name listeners will see in the room."}
+            </p>
+          </div>
 
-          <CardContent className="space-y-4">
+          <div className="space-y-5 p-6">
             {roomPreview && (
-              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/30 px-3.5 py-2.5 text-xs">
-                <Badge variant={roomPreview.status === "ACTIVE" ? "emerald" : "amber"}>
+              <div className="flex items-center justify-between rounded-[3px] border border-[#171916]/15 bg-[#171916]/[0.04] px-3.5 py-2.5 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-[#171916]">
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      roomPreview.status === "ACTIVE" ? "bg-[#171916]" : "bg-[#C87552]"
+                    }`}
+                  />
                   {roomPreview.status}
-                </Badge>
-                <span className="flex items-center gap-1.5 text-slate-300">
-                  <Users className="h-3.5 w-3.5 text-violet-400" />
-                  {roomPreview.activeParticipantCount} / {roomPreview.maxParticipants} listeners
+                </span>
+                <span className="flex items-center gap-1.5 font-mono text-xs text-[#171916]/80">
+                  <Users className="h-3.5 w-3.5" />
+                  {roomPreview.activeParticipantCount}/{roomPreview.maxParticipants} listening
                 </span>
               </div>
             )}
 
             <form onSubmit={handleJoin} className="space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">Display Name</label>
+                <label
+                  htmlFor="join-display-name"
+                  className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.08em] text-[#171916]/75"
+                >
+                  Display Name
+                </label>
                 <Input
+                  id="join-display-name"
                   required
                   minLength={2}
                   maxLength={60}
-                  placeholder="How should everyone see you?"
+                  placeholder="How should the room know you?"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
+                  className="border-[#171916]/25 bg-white text-[#171916] placeholder:text-[#171916]/45 focus-visible:border-[#171916]"
                 />
               </div>
 
               {error && (
-                <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                <p
+                  role="alert"
+                  className="rounded-[3px] border border-[#C87552] bg-[#C87552]/15 px-3 py-2 text-xs text-[#7D3A1F] font-medium"
+                >
                   {error}
                 </p>
               )}
 
-              <Button type="submit" variant="emerald" className="w-full" disabled={joining}>
-                {joining ? "Tuning In..." : "Join Listening Party"}
+              <Button type="submit" variant="ink" className="w-full" disabled={joining}>
+                {joining ? "Entering Room..." : "Enter Listening Room"}
               </Button>
             </form>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       </main>
     </div>
   );

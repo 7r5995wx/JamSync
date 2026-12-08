@@ -1,10 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Globe, Lock, Sparkles, Users, X } from "lucide-react";
+import { Globe, Lock, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { jamSyncApi } from "@/lib/api";
 import type { RoomVisibility } from "@/types/jamsync";
@@ -21,6 +20,17 @@ export function CreateRoomModal({ open, onClose }: CreateRoomModalProps) {
   const [maxParticipants, setMaxParticipants] = useState(25);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -40,103 +50,118 @@ export function CreateRoomModal({ open, onClose }: CreateRoomModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <Card className="w-full max-w-md border-white/15">
-        <CardHeader className="relative">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="create-room-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#171916]/85 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-md rounded-[4px] border border-[#F2EFE7]/20 bg-[#22251F] text-[#F2EFE7]">
+        <div className="flex items-start justify-between gap-4 border-b border-[#F2EFE7]/12 px-6 py-5">
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#D8E36A]">
+              New Listening Session
+            </p>
+            <h2 id="create-room-title" className="mt-1 font-display text-2xl text-[#F2EFE7]">
+              Open a Room
+            </h2>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="absolute right-5 top-5 rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white cursor-pointer"
+            aria-label="Close dialog"
+            className="rounded-[3px] border border-[#F2EFE7]/12 p-1.5 text-[#A6AA9A] hover:border-[#F2EFE7]/30 hover:text-[#F2EFE7] cursor-pointer transition-colors"
           >
             <X className="h-4 w-4" />
           </button>
-          <CardTitle className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-violet-400" />
-            Host a Listening Party
-          </CardTitle>
-          <CardDescription>
-            Create a listening party and broadcast live audio from any browser tab (or screen audio where supported).
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-300">Party Name</label>
-              <Input
-                required
-                minLength={2}
-                maxLength={120}
-                placeholder="e.g. Late Night Lo-Fi & Vinyls"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </div>
+        </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-300">Visibility</label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setVisibility("PUBLIC")}
-                  className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-medium transition cursor-pointer ${
-                    visibility === "PUBLIC"
-                      ? "border-violet-500 bg-violet-500/20 text-white"
-                      : "border-white/10 bg-black/30 text-slate-400 hover:text-white"
-                  }`}
-                >
-                  <Globe className="h-4 w-4" />
-                  Public
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVisibility("PRIVATE")}
-                  className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-medium transition cursor-pointer ${
-                    visibility === "PRIVATE"
-                      ? "border-violet-500 bg-violet-500/20 text-white"
-                      : "border-white/10 bg-black/30 text-slate-400 hover:text-white"
-                  }`}
-                >
-                  <Lock className="h-4 w-4" />
-                  Private (Invite)
-                </button>
-              </div>
-            </div>
+        <form onSubmit={handleSubmit} className="space-y-5 p-6">
+          <div>
+            <label htmlFor="room-name-input" className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.08em] text-[#A6AA9A]">
+              Room Title
+            </label>
+            <Input
+              id="room-name-input"
+              required
+              minLength={2}
+              maxLength={120}
+              placeholder="e.g. Late Night Vinyl & B-Sides"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </div>
 
-            <div>
-              <label className="mb-1.5 flex items-center justify-between text-xs font-medium text-slate-300">
-                <span className="flex items-center gap-1.5">
-                  <Users className="h-3.5 w-3.5" />
-                  Participant Limit
-                </span>
-                <span className="text-violet-300">{maxParticipants} listeners</span>
-              </label>
-              <input
-                type="range"
-                min={2}
-                max={200}
-                value={maxParticipants}
-                onChange={(e) => setMaxParticipants(Number(e.target.value))}
-                className="w-full accent-violet-500"
-              />
+          <div>
+            <span className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.08em] text-[#A6AA9A]">
+              Access Policy
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setVisibility("PUBLIC")}
+                className={`flex items-center justify-center gap-2 rounded-[3px] border px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
+                  visibility === "PUBLIC"
+                    ? "border-[#D8E36A] bg-[#D8E36A]/12 text-[#D8E36A]"
+                    : "border-[#F2EFE7]/14 bg-[#171916] text-[#A6AA9A] hover:text-[#F2EFE7]"
+                }`}
+              >
+                <Globe className="h-4 w-4" />
+                Public
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibility("PRIVATE")}
+                className={`flex items-center justify-center gap-2 rounded-[3px] border px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
+                  visibility === "PRIVATE"
+                    ? "border-[#D8E36A] bg-[#D8E36A]/12 text-[#D8E36A]"
+                    : "border-[#F2EFE7]/14 bg-[#171916] text-[#A6AA9A] hover:text-[#F2EFE7]"
+                }`}
+              >
+                <Lock className="h-4 w-4" />
+                Private (Invite)
+              </button>
             </div>
+          </div>
 
-            {error && (
-              <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-                {error}
-              </p>
-            )}
+          <div>
+            <label htmlFor="room-capacity-range" className="mb-2 flex items-center justify-between font-mono text-[11px] uppercase tracking-[0.08em] text-[#A6AA9A]">
+              <span className="flex items-center gap-1.5">
+                <Users className="h-3.5 w-3.5" />
+                Room Capacity
+              </span>
+              <span className="text-[#F2EFE7]">{maxParticipants} listeners</span>
+            </label>
+            <input
+              id="room-capacity-range"
+              type="range"
+              min={2}
+              max={200}
+              value={maxParticipants}
+              onChange={(e) => setMaxParticipants(Number(e.target.value))}
+              className="lounge-slider w-full"
+            />
+          </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="ghost" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={loading}>
-                {loading ? "Creating..." : "Create Party"}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+          {error && (
+            <p role="alert" className="rounded-[3px] border border-[#C87552]/50 bg-[#C87552]/12 px-3 py-2 text-xs text-[#EEA687]">
+              {error}
+            </p>
+          )}
+
+          <div className="flex items-center justify-end gap-2 border-t border-[#F2EFE7]/12 pt-4">
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={loading}>
+              {loading ? "Opening..." : "Open Listening Room"}
+            </Button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }

@@ -3,13 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
-import { ArrowRight, Disc3, Globe, Headphones, Lock, Plus, Radio, Sparkles, Users } from "lucide-react";
+import { ArrowRight, Globe, Headphones, Lock, Plus, RefreshCw, Users } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
 import { CreateRoomModal } from "@/components/room/CreateRoomModal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { getStoredIdentity, jamSyncApi } from "@/lib/api";
 import type { CurrentIdentity, RoomResponse } from "@/types/jamsync";
@@ -35,7 +33,7 @@ export default function HomePage() {
         setMyRooms([]);
       }
     } catch {
-      // Backend might be starting up
+      // Backend might be warming up on cold start
     } finally {
       setLoading(false);
     }
@@ -63,99 +61,117 @@ export default function HomePage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col bg-[#171916] text-[#F2EFE7]">
       <Navbar />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-10 sm:px-6 space-y-12">
-        {/* Hero */}
-        <section className="grid gap-8 lg:grid-cols-12 lg:items-center">
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45 }}
-            className="lg:col-span-7 space-y-6"
-          >
-            <Badge variant="default" className="px-3 py-1">
-              <Sparkles className="h-3.5 w-3.5" />
-              Real-Time WebRTC & LiveKit SFU Audio Parties
-            </Badge>
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 sm:py-12 space-y-14">
+        {/* Editorial Hero */}
+        <section className="grid gap-8 border-b border-[#F2EFE7]/12 pb-12 lg:grid-cols-12 lg:items-end">
+          <div className="lg:col-span-7 space-y-6">
+            <div className="flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.14em] text-[#A6AA9A]">
+              <span className="h-2 w-2 rounded-full bg-[#D8E36A]" />
+              <span>Browser-Tab Audio · Stereo 48 kHz Opus</span>
+            </div>
 
-            <h1 className="text-4xl font-extrabold tracking-tight text-white sm:text-5xl lg:text-6xl">
+            <h1 className="font-display text-5xl leading-[0.98] tracking-tight text-[#F2EFE7] sm:text-6xl lg:text-7xl">
               Listen Together.{" "}
-              <span className="bg-gradient-to-r from-violet-400 via-fuchsia-400 to-emerald-400 bg-clip-text text-transparent">
-                Vibe Together.
-              </span>
+              <span className="italic text-[#D8E36A]">Vibe Together.</span>
             </h1>
 
-            <p className="max-w-2xl text-base sm:text-lg text-slate-300 leading-relaxed">
-              No file uploads. No playlists. Just open YouTube, Spotify Web, SoundCloud, or any browser tab,
-              click share audio, and broadcast what you hear to friends in crystal-clear real time.
+            <p className="max-w-xl text-base leading-relaxed text-[#A6AA9A]">
+              Play music from any Chrome or Edge tab — YouTube, Spotify Web, SoundCloud, Bandcamp —
+              and share the room in real time without uploading files or pasting stream links.
             </p>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 pt-1">
               <Button size="lg" onClick={handleCreateClick}>
-                <Plus className="h-5 w-5" />
-                Host a Listening Party
+                <Plus className="h-4 w-4" />
+                Host a Listening Room
               </Button>
+
               <form onSubmit={handleQuickJoin} className="flex items-center gap-2">
                 <Input
-                  placeholder="Enter Room Code (e.g. JAM-7K4P2X)"
+                  aria-label="Room code"
+                  placeholder="Room code (e.g. JAM-7K4P2X)"
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value)}
-                  className="w-60 uppercase"
+                  className="w-full sm:w-56 font-mono text-xs uppercase"
                 />
                 <Button type="submit" variant="secondary" size="lg">
-                  Join <ArrowRight className="h-4 w-4" />
+                  Join
+                  <ArrowRight className="h-4 w-4" />
                 </Button>
               </form>
             </div>
-          </motion.div>
+          </div>
 
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.5, delay: 0.1 }}
-            className="lg:col-span-5"
-          >
-            <Card className="border-violet-500/25 bg-gradient-to-br from-[#131727] to-[#0b0e17] p-6 space-y-5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-violet-600/25 text-violet-300 border border-violet-500/30">
-                    <Disc3 className="h-6 w-6 animate-[spin_6s_linear_infinite]" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-white">Zero-Friction Device Audio</p>
-                    <p className="text-xs text-slate-400">YouTube · Spotify Web · SoundCloud · Browser Tabs</p>
-                  </div>
+          {/* Warm Paper Signal Sheet */}
+          <div className="lg:col-span-5">
+            <div className="rounded-[4px] border border-[#171916] bg-[#F2EFE7] p-6 text-[#171916]">
+              <div className="flex items-center justify-between border-b border-[#171916]/15 pb-4">
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#C87552] font-semibold">
+                    Session Cue Sheet
+                  </p>
+                  <p className="mt-0.5 font-display text-2xl leading-tight text-[#171916]">
+                    How a room goes live
+                  </p>
                 </div>
-                <Badge variant="emerald">48kHz Stereo</Badge>
+                <span className="rounded-[2px] border border-[#171916]/25 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-[#171916]">
+                  LiveKit SFU
+                </span>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-center">
+              <ol className="divide-y divide-[#171916]/12 pt-2">
                 {[
-                  { label: "Step 1", title: "Create Room", desc: "Public or Private" },
-                  { label: "Step 2", title: "Share Audio", desc: "Any app or tab" },
-                  { label: "Step 3", title: "Sync Live", desc: "Invite via link" },
-                ].map((step) => (
-                  <div key={step.label} className="rounded-xl border border-white/10 bg-black/30 p-3">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-violet-400">
-                      {step.label}
-                    </p>
-                    <p className="mt-1 text-xs font-semibold text-white">{step.title}</p>
-                    <p className="mt-0.5 text-[11px] text-slate-400">{step.desc}</p>
-                  </div>
+                  {
+                    num: "01",
+                    title: "Open a room",
+                    detail: "Public for the directory, or private with an expiring invite link.",
+                  },
+                  {
+                    num: "02",
+                    title: "Route a browser tab",
+                    detail: "Select any playing tab in Desktop Chrome or Edge with audio enabled.",
+                  },
+                  {
+                    num: "03",
+                    title: "Listen & react in sync",
+                    detail: "Listeners join by code or link, unlock playback once, and share vibes.",
+                  },
+                ].map((row) => (
+                  <li key={row.num} className="flex items-start gap-4 py-3.5">
+                    <span className="font-mono text-xs font-semibold text-[#C87552] pt-0.5">
+                      {row.num}
+                    </span>
+                    <div>
+                      <p className="text-sm font-semibold text-[#171916]">{row.title}</p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-[#171916]/75">
+                        {row.detail}
+                      </p>
+                    </div>
+                  </li>
                 ))}
-              </div>
-            </Card>
-          </motion.div>
+              </ol>
+            </div>
+          </div>
         </section>
 
         {/* My Hosted Rooms */}
         {myRooms.length > 0 && (
-          <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold text-white">Your Active Parties</h2>
+          <section className="space-y-5">
+            <div className="flex items-baseline justify-between border-b border-[#F2EFE7]/12 pb-3">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#D8E36A]">
+                  Host Desk
+                </p>
+                <h2 className="font-display text-3xl text-[#F2EFE7]">Your Active Rooms</h2>
+              </div>
+              <span className="font-mono text-xs text-[#A6AA9A]">
+                {myRooms.length} {myRooms.length === 1 ? "room" : "rooms"}
+              </span>
             </div>
+
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {myRooms.map((room) => (
                 <RoomCard key={room.id} room={room} isOwner />
@@ -164,17 +180,17 @@ export default function HomePage() {
           </section>
         )}
 
-        {/* Public Listening Parties */}
-        <section className="space-y-4">
-          <div className="flex items-center justify-between">
+        {/* Public Listening Directory */}
+        <section className="space-y-5">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#F2EFE7]/12 pb-3">
             <div>
-              <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                <Radio className="h-5 w-5 text-emerald-400" />
-                Live Public Listening Parties
-              </h2>
-              <p className="text-sm text-slate-400">Jump into an open room or start your own session.</p>
+              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#C87552]">
+                Open Directory
+              </p>
+              <h2 className="font-display text-3xl text-[#F2EFE7]">Live Listening Rooms</h2>
             </div>
-            <Button variant="ghost" size="sm" onClick={() => loadRooms(identity)}>
+            <Button variant="outline" size="sm" onClick={() => loadRooms(identity)}>
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
               Refresh
             </Button>
           </div>
@@ -182,23 +198,28 @@ export default function HomePage() {
           {loading ? (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {[1, 2, 3].map((n) => (
-                <div key={n} className="h-44 rounded-2xl border border-white/10 bg-white/5 animate-pulse" />
+                <div
+                  key={n}
+                  className="h-44 rounded-[4px] border border-[#F2EFE7]/10 bg-[#22251F] animate-pulse"
+                />
               ))}
             </div>
           ) : publicRooms.length === 0 ? (
-            <Card className="p-10 text-center space-y-3">
-              <Headphones className="mx-auto h-10 w-10 text-slate-500" />
-              <p className="text-base font-medium text-white">No public parties running right now</p>
-              <p className="text-sm text-slate-400">
-                Be the first DJ — create a listening party and invite friends with a link.
-              </p>
-              <div className="pt-2">
-                <Button onClick={handleCreateClick}>
-                  <Plus className="h-4 w-4" />
-                  Create Listening Party
-                </Button>
+            <div className="rounded-[4px] border border-[#F2EFE7]/12 bg-[#22251F] px-6 py-12 text-center space-y-4">
+              <Headphones className="mx-auto h-8 w-8 text-[#A6AA9A]" />
+              <div className="space-y-1">
+                <p className="font-display text-2xl text-[#F2EFE7]">
+                  The floor is quiet right now
+                </p>
+                <p className="text-sm text-[#A6AA9A]">
+                  No public sessions are live. Open a listening room and share the code with friends.
+                </p>
               </div>
-            </Card>
+              <Button onClick={handleCreateClick}>
+                <Plus className="h-4 w-4" />
+                Host a Listening Room
+              </Button>
+            </div>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {publicRooms.map((room) => (
@@ -216,39 +237,50 @@ export default function HomePage() {
 
 function RoomCard({ room, isOwner = false }: { room: RoomResponse; isOwner?: boolean }) {
   return (
-    <Card className="flex flex-col justify-between transition hover:border-violet-500/40">
-      <CardHeader className="pb-3">
+    <div className="flex flex-col justify-between rounded-[4px] border border-[#F2EFE7]/14 bg-[#22251F] p-5 transition-colors hover:border-[#D8E36A]/50">
+      <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <Badge variant={room.status === "ACTIVE" ? "emerald" : "amber"}>
-            {room.status}
-          </Badge>
-          <div className="flex items-center gap-1.5">
-            {room.broadcasting && <Badge variant="default">Broadcasting</Badge>}
-            <span className="text-xs font-mono text-slate-400">{room.roomCode}</span>
+          <div className="flex items-center gap-2">
+            <Badge variant={room.status === "ACTIVE" ? "emerald" : "amber"}>
+              {room.status}
+            </Badge>
+            {room.broadcasting && <Badge variant="paper">On Air</Badge>}
           </div>
+          <span className="font-mono text-xs text-[#A6AA9A]">{room.roomCode}</span>
         </div>
-        <CardTitle className="pt-2 truncate">{room.name}</CardTitle>
-        <CardDescription className="flex items-center gap-2">
-          <span>Hosted by {room.hostUsername}</span>
-          <span>·</span>
-          <span className="inline-flex items-center gap-1">
-            {room.visibility === "PUBLIC" ? <Globe className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
-            {room.visibility}
-          </span>
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex items-center justify-between pt-2">
-        <span className="flex items-center gap-1.5 text-xs text-slate-300">
-          <Users className="h-3.5 w-3.5 text-violet-400" />
-          {room.activeParticipantCount} / {room.maxParticipants} listening
+
+        <div>
+          <h3 className="truncate font-display text-2xl leading-snug text-[#F2EFE7]">
+            {room.name}
+          </h3>
+          <p className="mt-1 flex items-center gap-2 text-xs text-[#A6AA9A]">
+            <span>Host: {room.hostUsername}</span>
+            <span>·</span>
+            <span className="inline-flex items-center gap-1 font-mono text-[11px] uppercase">
+              {room.visibility === "PUBLIC" ? (
+                <Globe className="h-3 w-3" />
+              ) : (
+                <Lock className="h-3 w-3" />
+              )}
+              {room.visibility}
+            </span>
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-6 flex items-center justify-between border-t border-[#F2EFE7]/10 pt-4">
+        <span className="flex items-center gap-1.5 font-mono text-xs text-[#A6AA9A]">
+          <Users className="h-3.5 w-3.5 text-[#D8E36A]" />
+          {room.activeParticipantCount}/{room.maxParticipants}
         </span>
+
         <Link href={isOwner ? `/rooms/${room.roomCode}` : `/join/${room.roomCode}`}>
-          <Button size="sm" variant={isOwner ? "default" : "secondary"}>
-            {isOwner ? "Open Studio" : "Tune In"}
+          <Button size="sm" variant={isOwner ? "default" : "paper"}>
+            {isOwner ? "Open Console" : "Tune In"}
             <ArrowRight className="h-3.5 w-3.5" />
           </Button>
         </Link>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }

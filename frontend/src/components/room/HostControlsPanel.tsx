@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { Check, Copy, Link2, Lock, Play, Square, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { RoomInvitationResponse, RoomResponse } from "@/types/jamsync";
 
 interface HostControlsPanelProps {
@@ -24,6 +23,7 @@ export function HostControlsPanel({
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
 
   const handleGenerateInvite = async () => {
     setBusy(true);
@@ -39,23 +39,62 @@ export function HostControlsPanel({
   };
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base">Host Controls</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
+    <section className="rounded-[4px] border border-[#F2EFE7]/16 bg-[#22251F]">
+      <div className="flex items-center justify-between border-b border-[#F2EFE7]/12 px-5 py-4">
+        <div>
+          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#D8E36A]">
+            Room Console
+          </p>
+          <h3 className="font-display text-xl text-[#F2EFE7]">Host Controls</h3>
+        </div>
+      </div>
+
+      <div className="space-y-3 p-5">
         <div className="grid grid-cols-2 gap-2">
           {room.status === "CREATED" && (
-            <Button variant="emerald" onClick={onStartParty} className="col-span-2">
+            <Button variant="default" onClick={onStartParty} className="col-span-2">
               <Play className="h-4 w-4" />
               Start Listening Party
             </Button>
           )}
-          {room.status === "ACTIVE" && (
-            <Button variant="destructive" onClick={onEndParty} className="col-span-2">
+
+          {room.status === "ACTIVE" && !confirmEnd && (
+            <Button
+              variant="destructive"
+              onClick={() => setConfirmEnd(true)}
+              className="col-span-2"
+            >
               <Square className="h-4 w-4" />
               End Party
             </Button>
+          )}
+
+          {room.status === "ACTIVE" && confirmEnd && (
+            <div className="col-span-2 rounded-[3px] border border-[#C87552]/55 bg-[#171916] p-3 space-y-2.5">
+              <p className="text-xs text-[#F2EFE7]">
+                End this listening party for all participants?
+              </p>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  className="flex-1"
+                  onClick={async () => {
+                    setConfirmEnd(false);
+                    await onEndParty();
+                  }}
+                >
+                  Confirm End
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setConfirmEnd(false)}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
           )}
 
           <Button
@@ -63,8 +102,8 @@ export function HostControlsPanel({
             onClick={onToggleLock}
             disabled={room.status === "ENDED"}
           >
-            {room.locked ? <Unlock className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
-            {room.locked ? "Unlock Room" : "Lock Room"}
+            {room.locked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+            {room.locked ? "Unlock" : "Lock Room"}
           </Button>
 
           <Button
@@ -72,14 +111,14 @@ export function HostControlsPanel({
             onClick={handleGenerateInvite}
             disabled={busy || room.status === "ENDED"}
           >
-            <Link2 className="h-4 w-4" />
+            <Link2 className="h-3.5 w-3.5" />
             Invite Link
           </Button>
         </div>
 
         {inviteUrl && (
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-xs">
-            <span className="truncate text-violet-200">{inviteUrl}</span>
+          <div className="flex items-center justify-between gap-2 rounded-[3px] border border-[#D8E36A]/35 bg-[#171916] px-3 py-2 text-xs">
+            <span className="truncate font-mono text-[11px] text-[#F2EFE7]">{inviteUrl}</span>
             <button
               type="button"
               onClick={() => {
@@ -87,13 +126,18 @@ export function HostControlsPanel({
                 setCopied(true);
                 setTimeout(() => setCopied(false), 2000);
               }}
-              className="shrink-0 text-violet-300 hover:text-white cursor-pointer"
+              aria-label="Copy invite link"
+              className="shrink-0 text-[#A6AA9A] hover:text-[#D8E36A] cursor-pointer"
             >
-              {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
+              {copied ? (
+                <Check className="h-4 w-4 text-[#D8E36A]" />
+              ) : (
+                <Copy className="h-4 w-4" />
+              )}
             </button>
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

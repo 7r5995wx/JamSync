@@ -3,10 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Disc3 } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ApiClientError, formatClientError, jamSyncApi } from "@/lib/api";
 import {
@@ -106,21 +104,29 @@ export default function RegisterPage() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col bg-[#171916] text-[#F2EFE7]">
       <Navbar />
       <main className="flex flex-1 items-center justify-center px-4 py-12">
-        <Card className="w-full max-w-md">
-          <CardHeader className="text-center">
-            <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 to-fuchsia-600">
-              <Disc3 className="h-6 w-6 text-white" />
-            </div>
-            <CardTitle className="text-2xl">Create your JamSync account</CardTitle>
-            <CardDescription>Host parties, invite friends, and share real-time device audio.</CardDescription>
-          </CardHeader>
-          <CardContent>
+        <div className="w-full max-w-md rounded-[4px] border border-[#F2EFE7]/16 bg-[#22251F]">
+          <div className="border-b border-[#F2EFE7]/12 px-6 py-6">
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#D8E36A]">
+              Host Registration
+            </p>
+            <h1 className="mt-1 font-display text-3xl text-[#F2EFE7]">
+              Create a JamSync Account
+            </h1>
+            <p className="mt-1 text-sm text-[#A6AA9A]">
+              Host listening rooms, issue invitations, and share browser-tab audio.
+            </p>
+          </div>
+
+          <div className="p-6">
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
               <div>
-                <label htmlFor="register-username" className="mb-1.5 block text-xs font-medium text-slate-300">
+                <label
+                  htmlFor="register-username"
+                  className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.08em] text-[#A6AA9A]"
+                >
                   Username
                 </label>
                 <Input
@@ -139,7 +145,7 @@ export default function RegisterPage() {
                       : "register-username-hint"
                   }
                   className={
-                    fieldErrors.username ? "border-rose-500/70 focus-visible:ring-rose-500" : undefined
+                    fieldErrors.username ? "border-[#C87552] focus-visible:border-[#C87552]" : undefined
                   }
                   onChange={(e) => handleUsernameChange(e.target.value)}
                   onBlur={() => {
@@ -148,17 +154,21 @@ export default function RegisterPage() {
                     }
                   }}
                 />
-                <p id="register-username-hint" className="mt-1 text-[11px] text-slate-400">
+                <p id="register-username-hint" className="mt-1 text-[11px] text-[#A6AA9A]">
                   3–50 characters: letters, numbers, underscores (_), dots (.), or hyphens (-). No spaces.
                 </p>
                 {fieldErrors.username && (
-                  <p id="register-username-error" role="alert" className="mt-1 text-xs text-rose-300">
+                  <p id="register-username-error" role="alert" className="mt-1 text-xs text-[#EEA687]">
                     {fieldErrors.username}
                   </p>
                 )}
               </div>
+
               <div>
-                <label htmlFor="register-email" className="mb-1.5 block text-xs font-medium text-slate-300">
+                <label
+                  htmlFor="register-email"
+                  className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.08em] text-[#A6AA9A]"
+                >
                   Email
                 </label>
                 <Input
@@ -173,7 +183,7 @@ export default function RegisterPage() {
                   aria-invalid={Boolean(fieldErrors.email)}
                   aria-describedby={fieldErrors.email ? "register-email-error" : undefined}
                   className={
-                    fieldErrors.email ? "border-rose-500/70 focus-visible:ring-rose-500" : undefined
+                    fieldErrors.email ? "border-[#C87552] focus-visible:border-[#C87552]" : undefined
                   }
                   onChange={(e) => handleEmailChange(e.target.value)}
                   onBlur={() => {
@@ -183,13 +193,17 @@ export default function RegisterPage() {
                   }}
                 />
                 {fieldErrors.email && (
-                  <p id="register-email-error" role="alert" className="mt-1 text-xs text-rose-300">
+                  <p id="register-email-error" role="alert" className="mt-1 text-xs text-[#EEA687]">
                     {fieldErrors.email}
                   </p>
                 )}
               </div>
+
               <div>
-                <label htmlFor="register-password" className="mb-1.5 block text-xs font-medium text-slate-300">
+                <label
+                  htmlFor="register-password"
+                  className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.08em] text-[#A6AA9A]"
+                >
                   Password
                 </label>
                 <Input
@@ -205,7 +219,7 @@ export default function RegisterPage() {
                   aria-invalid={Boolean(fieldErrors.password)}
                   aria-describedby={fieldErrors.password ? "register-password-error" : undefined}
                   className={
-                    fieldErrors.password ? "border-rose-500/70 focus-visible:ring-rose-500" : undefined
+                    fieldErrors.password ? "border-[#C87552] focus-visible:border-[#C87552]" : undefined
                   }
                   onChange={(e) => handlePasswordChange(e.target.value)}
                   onBlur={() => {
@@ -215,28 +229,31 @@ export default function RegisterPage() {
                   }}
                 />
                 {fieldErrors.password && (
-                  <p id="register-password-error" role="alert" className="mt-1 text-xs text-rose-300">
+                  <p id="register-password-error" role="alert" className="mt-1 text-xs text-[#EEA687]">
                     {fieldErrors.password}
                   </p>
                 )}
               </div>
+
               {error && (
-                <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                <p role="alert" className="rounded-[3px] border border-[#C87552]/50 bg-[#C87552]/12 px-3 py-2 text-xs text-[#EEA687]">
                   {error}
                 </p>
               )}
+
               <Button type="submit" className="w-full" disabled={loading || hasClientBlockingErrors}>
                 {loading ? "Creating account..." : "Create Account"}
               </Button>
             </form>
-            <p className="mt-4 text-center text-xs text-slate-400">
+
+            <p className="mt-5 border-t border-[#F2EFE7]/10 pt-4 text-center text-xs text-[#A6AA9A]">
               Already have an account?{" "}
-              <Link href="/login" className="text-violet-400 hover:underline">
+              <Link href="/login" className="text-[#D8E36A] hover:underline">
                 Sign in
               </Link>
             </p>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       </main>
     </div>
   );

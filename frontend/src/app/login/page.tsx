@@ -3,10 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Disc3 } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { jamSyncApi } from "@/lib/api";
 
@@ -33,31 +31,49 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col bg-[#171916] text-[#F2EFE7]">
       <Navbar />
       <main className="flex flex-1 items-center justify-center px-4 py-12">
-        <Card className="w-full max-w-md">
-          <CardHeader className="text-center">
-            <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 to-fuchsia-600">
-              <Disc3 className="h-6 w-6 text-white" />
-            </div>
-            <CardTitle className="text-2xl">Welcome back to JamSync</CardTitle>
-            <CardDescription>Sign in to host listening parties and broadcast audio.</CardDescription>
-          </CardHeader>
-          <CardContent>
+        <div className="w-full max-w-md rounded-[4px] border border-[#F2EFE7]/16 bg-[#22251F]">
+          <div className="border-b border-[#F2EFE7]/12 px-6 py-6">
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#D8E36A]">
+              Member Check-In
+            </p>
+            <h1 className="mt-1 font-display text-3xl text-[#F2EFE7]">
+              Return to the Lounge
+            </h1>
+            <p className="mt-1 text-sm text-[#A6AA9A]">
+              Sign in to open rooms, manage co-hosts, and broadcast tab audio.
+            </p>
+          </div>
+
+          <div className="p-6">
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">Email or Username</label>
+                <label
+                  htmlFor="login-identifier"
+                  className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.08em] text-[#A6AA9A]"
+                >
+                  Email or Username
+                </label>
                 <Input
+                  id="login-identifier"
                   required
                   placeholder="dj_alex or alex@example.com"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                 />
               </div>
+
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">Password</label>
+                <label
+                  htmlFor="login-password"
+                  className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.08em] text-[#A6AA9A]"
+                >
+                  Password
+                </label>
                 <Input
+                  id="login-password"
                   required
                   type="password"
                   placeholder="••••••••"
@@ -65,23 +81,29 @@ export default function LoginPage() {
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </div>
+
               {error && (
-                <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                <p
+                  role="alert"
+                  className="rounded-[3px] border border-[#C87552]/50 bg-[#C87552]/12 px-3 py-2 text-xs text-[#EEA687]"
+                >
                   {error}
                 </p>
               )}
+
               <Button type="submit" className="w-full" disabled={loading}>
                 {loading ? "Signing in..." : "Sign In"}
               </Button>
             </form>
-            <p className="mt-4 text-center text-xs text-slate-400">
+
+            <p className="mt-5 border-t border-[#F2EFE7]/10 pt-4 text-center text-xs text-[#A6AA9A]">
               New to JamSync?{" "}
-              <Link href="/register" className="text-violet-400 hover:underline">
-                Create a free account
+              <Link href="/register" className="text-[#D8E36A] hover:underline">
+                Create an account
               </Link>
             </p>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       </main>
     </div>
   );

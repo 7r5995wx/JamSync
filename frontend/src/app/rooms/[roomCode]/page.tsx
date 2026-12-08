@@ -12,7 +12,6 @@ import { ParticipantList } from "@/components/room/ParticipantList";
 import { VibeFeed } from "@/components/room/VibeFeed";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { formatClientError, getStoredIdentity, getStoredToken, jamSyncApi } from "@/lib/api";
 import {
   captureDeviceAudioForBroadcast,
@@ -125,7 +124,9 @@ export default function RoomStudioPage() {
           }
         : prev
     );
-    setActionError("Audio sharing stopped because the media connection was interrupted. Click Share Browser Tab Audio once reconnected.");
+    setActionError(
+      "Audio sharing stopped because the media connection was interrupted. Click Share Browser Tab Audio once reconnected."
+    );
     void jamSyncApi.updateBroadcastState(roomCode, false).catch(() => undefined);
   }, [cleanupBroadcastLocally, roomCode]);
 
@@ -211,7 +212,9 @@ export default function RoomStudioPage() {
       },
       onDuplicateIdentityDisconnect: () => {
         if (!isMountedRef.current) return;
-        setLivekitError("Audio session disconnected because this participant joined from another tab or window.");
+        setLivekitError(
+          "Audio session disconnected because this participant joined from another tab or window."
+        );
       },
       onParticipantRemovedDisconnect: () => {
         isKickedOrLeftRef.current = true;
@@ -506,13 +509,18 @@ export default function RoomStudioPage() {
 
   if (error) {
     return (
-      <div className="min-h-screen flex flex-col">
+      <div className="min-h-screen flex flex-col bg-[#171916] text-[#F2EFE7]">
         <Navbar />
         <main className="flex flex-1 items-center justify-center p-4">
-          <Card className="max-w-md w-full p-6 text-center space-y-4">
-            <p className="text-base font-semibold text-rose-300">{error}</p>
-            <Button onClick={() => router.push("/")}>Back to Parties</Button>
-          </Card>
+          <div className="max-w-md w-full rounded-[4px] border border-[#C87552]/50 bg-[#22251F] p-6 space-y-4">
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#C87552]">
+              Room Access Error
+            </p>
+            <p className="text-sm font-medium text-[#F2EFE7]">{error}</p>
+            <Button variant="paper" onClick={() => router.push("/")}>
+              Back to Directory
+            </Button>
+          </div>
         </main>
       </div>
     );
@@ -520,10 +528,12 @@ export default function RoomStudioPage() {
 
   if (!detail) {
     return (
-      <div className="min-h-screen flex flex-col">
+      <div className="min-h-screen flex flex-col bg-[#171916] text-[#F2EFE7]">
         <Navbar />
-        <main className="flex flex-1 items-center justify-center p-4 text-slate-400">
-          Connecting to JamSync Studio...
+        <main className="flex flex-1 items-center justify-center p-4">
+          <div className="rounded-[4px] border border-[#F2EFE7]/14 bg-[#22251F] px-6 py-5 font-mono text-xs uppercase tracking-[0.1em] text-[#A6AA9A]">
+            Connecting to Listening Room {roomCode}...
+          </div>
         </main>
       </div>
     );
@@ -531,7 +541,8 @@ export default function RoomStudioPage() {
 
   const { room, participants } = detail;
   const isHost = currentParticipant?.role === "HOST";
-  const canBroadcast = currentParticipant?.role === "HOST" || currentParticipant?.role === "CO_HOST";
+  const canBroadcast =
+    currentParticipant?.role === "HOST" || currentParticipant?.role === "CO_HOST";
   const listenerCount = participants.filter((p) => p.role !== "HOST").length;
   const hostParticipant = participants.find((p) => p.role === "HOST");
   const hostStatus = hostReconnecting
@@ -539,37 +550,65 @@ export default function RoomStudioPage() {
     : hostParticipant?.connectionStatus || "DISCONNECTED";
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col bg-[#171916] text-[#F2EFE7]">
       <Navbar />
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 space-y-6">
-        {/* Room Header */}
-        <Card className="border-white/10">
-          <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
-            <div className="space-y-1">
+        {/* Room Header Strip */}
+        <header className="rounded-[4px] border border-[#F2EFE7]/16 bg-[#22251F] px-5 py-5 sm:px-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-2 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-2xl font-bold text-white">{room.name}</h1>
-                <Badge variant={room.status === "ACTIVE" ? "emerald" : room.status === "ENDED" ? "rose" : "amber"}>
+                <Badge
+                  variant={
+                    room.status === "ACTIVE" ? "emerald" : room.status === "ENDED" ? "rose" : "amber"
+                  }
+                >
                   {room.status}
                 </Badge>
                 <Badge variant="slate">
-                  {room.visibility === "PUBLIC" ? <Globe className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+                  {room.visibility === "PUBLIC" ? (
+                    <Globe className="h-3 w-3" />
+                  ) : (
+                    <Lock className="h-3 w-3" />
+                  )}
                   {room.visibility}
                 </Badge>
                 {room.locked && <Badge variant="rose">Locked</Badge>}
-                <Badge variant={wsState === "connected" ? "emerald" : wsState === "failed" ? "rose" : "amber"}>
+                <Badge
+                  variant={
+                    wsState === "connected" ? "emerald" : wsState === "failed" ? "rose" : "amber"
+                  }
+                >
                   Sync: {wsState}
                 </Badge>
                 <Badge
                   variant={
-                    hostStatus === "CONNECTED" ? "emerald" : hostStatus === "RECONNECTING" ? "amber" : "slate"
+                    hostStatus === "CONNECTED"
+                      ? "emerald"
+                      : hostStatus === "RECONNECTING"
+                        ? "amber"
+                        : "slate"
                   }
                 >
-                  Host: {hostStatus === "CONNECTED" ? "Online" : hostStatus === "RECONNECTING" ? "Reconnecting" : "Offline"}
+                  Host:{" "}
+                  {hostStatus === "CONNECTED"
+                    ? "Online"
+                    : hostStatus === "RECONNECTING"
+                      ? "Reconnecting"
+                      : "Offline"}
                 </Badge>
               </div>
-              <p className="text-xs text-slate-400">
-                Hosted by <span className="text-slate-200 font-medium">{room.hostUsername}</span> · Room Code:{" "}
+
+              <h1 className="font-display text-3xl sm:text-4xl leading-tight text-[#F2EFE7] truncate">
+                {room.name}
+              </h1>
+
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#A6AA9A]">
+                <span>
+                  Hosted by <strong className="text-[#F2EFE7] font-medium">{room.hostUsername}</strong>
+                </span>
+                <span>·</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -577,41 +616,56 @@ export default function RoomStudioPage() {
                     setCopiedCode(true);
                     setTimeout(() => setCopiedCode(false), 2000);
                   }}
-                  className="inline-flex items-center gap-1 font-mono text-violet-300 hover:text-violet-200 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 font-mono text-xs text-[#D8E36A] hover:underline cursor-pointer"
                 >
                   {room.roomCode}
-                  {copiedCode ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                  {copiedCode ? (
+                    <>
+                      <Check className="h-3 w-3" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
                 </button>
-              </p>
+              </div>
             </div>
 
             <Button variant="outline" size="sm" onClick={handleLeave}>
-              <LogOut className="h-4 w-4" />
-              Leave Party
+              <LogOut className="h-3.5 w-3.5" />
+              Leave Room
             </Button>
-          </CardContent>
-        </Card>
+          </div>
+        </header>
 
         {actionError && (
-          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
+          <div
+            role="alert"
+            className="rounded-[3px] border border-[#C87552]/55 bg-[#C87552]/14 px-4 py-2.5 text-xs text-[#F2EFE7]"
+          >
             {actionError}
           </div>
         )}
 
         {wsState === "failed" && wsError && (
-          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
+          <div
+            role="alert"
+            className="rounded-[3px] border border-[#C87552]/55 bg-[#C87552]/14 px-4 py-2.5 text-xs text-[#F2EFE7]"
+          >
             {wsError}
           </div>
         )}
 
-        {/* Main Studio Grid */}
+        {/* Cohesive Two-Column Lounge Grid */}
         <div className="grid gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-8 space-y-6">
+          <div className="min-w-0 lg:col-span-8 space-y-6">
             {canBroadcast ? (
               <>
                 <AudioShareControl
                   roomStatus={room.status}
-                  broadcasting={broadcastStatus === "broadcasting" || (room.broadcasting && !remoteStream)}
+                  broadcasting={
+                    broadcastStatus === "broadcasting" || (room.broadcasting && !remoteStream)
+                  }
                   broadcastStatus={broadcastStatus}
                   sourceLabel={room.broadcastSourceLabel}
                   livekitState={livekitState}
@@ -674,7 +728,7 @@ export default function RoomStudioPage() {
             />
           </div>
 
-          <div className="lg:col-span-4 space-y-6">
+          <div className="min-w-0 lg:col-span-4 space-y-6">
             {isHost && (
               <HostControlsPanel
                 room={room}
