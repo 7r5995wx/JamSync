@@ -202,3 +202,13 @@ Additional historical/reference guides in `docs/` (`LIVEKIT_CLOUD.md`, `VERCEL_D
 - **Single-Instance Backend Scaling**: Real-time STOMP delivery uses Spring's in-memory simple message broker (`RoomEventPublisher` sequence counters and `RateLimitingFilter` counters are also per-instance), so Render backend scaling is constrained to `1` instance unless replaced with an external STOMP broker relay and distributed rate limiter.
 - **Render Cold Starts & Sleeping Schedulers**: On Render's free tier, idle sleep introduces cold-start latency on the first incoming request and pauses background `@Scheduled` jobs (`RoomCleanupScheduler`, `LiveKitModerationOutboxWorker`) until the instance receives traffic.
 - **LiveKit Moderation Verification Scope**: Server-side moderation Twirp calls and transactional outbox recovery are verified in automated unit and Testcontainers integration tests using mocked HTTP responses; live LiveKit Cloud verification must be exercised against the deployed cloud project.
+
+---
+
+## License
+
+Copyright (c) 2026 JamSync. All rights reserved.
+
+JamSync is proprietary software. Although this repository is publicly accessible for viewing, public availability does not grant permission to use, copy, modify, distribute, sublicense, or commercially exploit the software or any portion of it.
+
+No license or other rights are granted except where expressly authorized in writing by the copyright holder. See [LICENSE](LICENSE) for full terms.
