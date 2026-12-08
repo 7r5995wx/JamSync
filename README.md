@@ -2,190 +2,200 @@
 
 **Listen Together. Vibe Together.**
 
-JamSync is a 100% web-based real-time audio sharing and listening party platform built with a **Java 21 / Spring Boot** backend, **LiveKit SFU** + **WebRTC** for low-latency audio transport, **STOMP WebSockets** for real-time room events, **PostgreSQL + Flyway** for relational persistence, **Redis** for live presence & token revocation, and a **Next.js + TypeScript + Tailwind CSS** studio frontend.
+JamSync is a web-based real-time audio listening party platform where a host shares live browser-tab audio and friends join synchronized listening rooms in real time.
 
-Hosts do not upload audio files, paste URLs, or manage playlists — they share audio directly from a browser tab (such as YouTube, Spotify Web, SoundCloud, or any web player) using browser-native WebRTC `getDisplayMedia`, and everyone in the room hears it in real time.
+Hosts do not upload audio files, paste media URLs, or manage server-hosted playlists. Instead, JamSync captures stereo browser-tab audio directly via WebRTC `getDisplayMedia()`, distributes low-latency Opus streams through **LiveKit Cloud**, and synchronizes room lifecycle, moderation, presence, and live vibes over **Spring Boot** REST APIs and **STOMP WebSockets**.
 
 ---
 
-## Architecture Overview
+## Live Production Links
 
+| Component | Platform | URL |
+| :--- | :--- | :--- |
+| **Web Studio (Frontend)** | Vercel | https://jam-sync-sigma.vercel.app |
+| **Backend API** | Render | https://jamsync-backend-23ze.onrender.com |
+| **Health Check** | Render (Spring Actuator) | https://jamsync-backend-23ze.onrender.com/actuator/health |
+| **Source Repository** | GitHub | https://github.com/7r5995wx/JamSync |
+
+> [!NOTE]
+> The backend currently runs on Render, which may experience cold-start latency on initial requests after idle periods.
+
+---
+
+## Key Features
+
+- **Live Browser-Tab Audio Sharing**: Captures stereo audio (`channelCount: 2`, `48 kHz`, processing filters disabled) using `navigator.mediaDevices.getDisplayMedia()` and stops the accompanying video track immediately before publishing to LiveKit. Never falls back to a microphone.
+- **Role-Based Room Controls**: Explicit `HOST`, `CO_HOST`, and `LISTENER` room roles (plus `ADMIN` for private Actuator observability endpoints). Only `HOST` and `CO_HOST` receive LiveKit publish permissions.
+- **Host Moderation & Lifecycle**: Start/end party (`CREATED → ACTIVE → ENDED` or `CREATED → ENDED`), lock/unlock rooms, transfer host ownership, promote/demote co-hosts, kick participants, and issue expiring private invitation links.
+- **Guest & Registered Sessions**: Full user registration/login with BCrypt password hashing and HS256 JWTs (`24h` default TTL), plus frictionless scoped guest sessions (`6h` default TTL) for invitation links.
+- **Real-Time Room Sync**: STOMP over SockJS (`/ws`) and native WebSocket (`/ws-native`) deliver participant joins/leaves, role updates, lock state, broadcast start/stop events, and room vibe reactions (`/app/rooms/{roomCode}/vibe`).
+- **Production Security & Reliability**:
+  - Startup fail-fast validation (`ProductionSecurityValidator`) enforcing TLS for PostgreSQL (`sslmode=require`/`verify-*`) and Redis (`rediss://` / SSL), non-default 32+ byte JWT secret, and explicit HTTPS CORS origins.
+  - Redis-backed JWT `jti` revocation on logout and live room presence/broadcast tracking (`12h` TTL).
+  - Server-side LiveKit moderation (`RemoveParticipant`, `UpdateParticipant`, `DeleteRoom`) backed by a transactional PostgreSQL moderation outbox (`livekit_moderation_outbox`) with retry and dead-letter handling.
+
+---
+
+## Screenshots
+
+> [!NOTE]
+> Visual screenshot captures are not stored in the repository yet. Once captured from the live UI, place PNG/WebP assets under `docs/assets/` and replace the placeholders below.
+
+| View | Planned Asset Path | Description |
+| :--- | :--- | :--- |
+| **Landing & Room Directory** | `docs/assets/landing-directory.png` *(placeholder)* | Public listening rooms, login/register actions, and room creation modal |
+| **Host Audio Studio** | `docs/assets/host-studio.png` *(placeholder)* | `Share Browser Tab Audio` controls, live visualizer, and participant moderation panel |
+| **Listener Party Deck** | `docs/assets/listener-deck.png` *(placeholder)* | `Enable Audio Playback` unlock control, volume/mute controls, and real-time vibe feed |
+
+---
+
+## Architecture & Tech Stack
+
+```mermaid
+flowchart LR
+    Browser["Browser (Host / Listener)<br/>getDisplayMedia() + LiveKit SDK + STOMP"]
+    Vercel["Vercel<br/>Next.js 15 / TypeScript / Tailwind CSS"]
+    Render["Render (1 Instance)<br/>Spring Boot 4.1 (Java 21)"]
+    Neon[("Neon PostgreSQL<br/>Users, Rooms, Invitations,<br/>Participants, Moderation Outbox")]
+    Upstash[("Upstash Redis<br/>Presence, Broadcast State,<br/>JWT jti Revocations")]
+    LiveKit["LiveKit Cloud<br/>WebRTC SFU (Opus Audio)"]
+
+    Browser -- "HTTPS Pages" --> Vercel
+    Browser -- "REST JSON + STOMP /ws<br/>(Bearer JWT)" --> Render
+    Browser <-- "WebRTC Opus Audio<br/>(Short-lived 300s Token)" --> LiveKit
+    Render -- "JDBC + TLS (Flyway)" --> Neon
+    Render -- "Lettuce + TLS" --> Upstash
+    Render -- "Twirp Moderation API (HTTPS)" --> LiveKit
 ```
-┌───────────────────────────┐        REST + STOMP WS         ┌─────────────────────────────┐
-│   Next.js Web Studio      │◄──────────────────────────────►│   Spring Boot 4.1 (Java 21) │
-│   (TypeScript / Tailwind) │                                │   Auth, Rooms, Roles, Tokens │
-└─────────────┬─────────────┘                                └──────┬──────────────┬───────┘
-              │                                                     │              │
-              │ WebRTC Stereo Opus                                  ▼              ▼
-              │ (getDisplayMedia + LiveKit)                  ┌────────────┐ ┌────────────┐
-              ▼                                              │ PostgreSQL │ │   Redis    │
-┌───────────────────────────┐   STUN / TURN (NAT traversal)  │  (Flyway)  │ │ (Presence) │
-│       LiveKit SFU         │◄──────────────────────────────►└────────────┘ └────────────┘
-└───────────────────────────┘
-```
 
-- **Spring Boot** handles authentication, role-based room authorization, lifecycle state transitions (`CREATED → ACTIVE → ENDED`), LiveKit SFU JWT token issuance, invitation links, and WebSocket room events.
-- **LiveKit SFU + Coturn** handles all real-time WebRTC audio transport. Continuous audio packets are never routed through Spring Boot REST controllers or persisted in PostgreSQL.
+| Layer | Technology | Hosting / Runtime |
+| :--- | :--- | :--- |
+| **Frontend** | Next.js 15 (`^15.1.6`), React 19, TypeScript, Tailwind CSS v4, `livekit-client`, `@stomp/stompjs`, `sockjs-client` | **Vercel** (`frontend/`) |
+| **Backend** | Java 21, Spring Boot 4.1.1, Spring Security, Spring Data JPA, Spring WebSocket/STOMP, Flyway, Micrometer Prometheus | **Render** (`backend/Dockerfile`) |
+| **Relational Database** | PostgreSQL (`V1__init_schema.sql`, `V2__performance_indexes.sql`, `V3__livekit_moderation_outbox.sql`) | **Neon PostgreSQL** |
+| **Ephemeral Store** | Redis (room presence, broadcast status, JWT logout revocation) | **Upstash Redis** |
+| **Media SFU** | LiveKit WebRTC SFU (`wss://`, 300 s token TTL; local Coturn TURN in Docker Compose) | **LiveKit Cloud** |
+
+For a deep dive into flows, state transitions, and the transactional outbox, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 
-## Browser Audio Capture & Known Browser Limitations
+## Quick Start (Local Development)
 
-JamSync captures broadcast audio directly in the browser using `navigator.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2, sampleRate: 48000 } })` and immediately stops the video track so only stereo audio is published to LiveKit.
+### Option 1: Backend (`dev` H2 profile) + Frontend (Fastest, No Docker Required)
 
-- **Best Experience (Desktop Chrome / Edge)**: Supports **Browser Tab** audio capture (`Share tab audio`) on macOS, Windows, and Linux, plus **Entire Screen** audio capture where supported by the OS (Windows / ChromeOS).
-- **Browser & OS Constraints**:
-  - Safari and Firefox restrict tab/screen audio capture via `getDisplayMedia`.
-  - macOS browsers restrict arbitrary full-system desktop audio capture via WebRTC; use **Browser Tab** sharing for reliable tab audio on macOS.
-  - JamSync validates that an audio track is returned and **never falls back to your microphone**.
-
----
-
-## Repository Structure
-
-```
-JamSync/
-├── docker-compose.yml                 # PostgreSQL, Redis, LiveKit, Coturn, Backend, Frontend
-├── .env.example                       # Environment variable template
-├── infra/
-│   ├── livekit/livekit.yaml           # LiveKit SFU server config
-│   └── coturn/turnserver.conf         # Coturn STUN/TURN server config
-├── backend/                           # Java 21 + Spring Boot Maven project
-│   └── src/main/
-│       ├── java/com/jamsync/
-│       │   ├── config/                # Security, WebSocket, Redis, JPA, LiveKit configs
-│       │   ├── auth/                  # Register, Login, Guest sessions, JWT, Logout revocation
-│       │   ├── user/                  # User entity & profile endpoints
-│       │   ├── room/                  # ListeningRoom, RoomInvitation, State Machine, Mapper
-│       │   ├── participant/           # RoomParticipant, Join/Leave, Kick, Role updates
-│       │   ├── streaming/             # StreamingProvider, LiveKit tokens, AudioCaptureSource
-│       │   ├── websocket/             # STOMP auth interceptor & live room event publisher
-│       │   ├── common/                # Global @RestControllerAdvice, DTO envelopes, validators
-│       │   └── infrastructure/        # Redis presence/broadcast state & cleanup scheduler
-│       └── resources/db/migration/    # Flyway V1__init_schema.sql
-└── frontend/                          # Next.js App Router + TypeScript + Tailwind + LiveKit
-```
-
----
-
-## Key Backend Features
-
-- **Authentication & Security**: BCrypt password hashing, stateless HS256 JWTs, Redis-backed logout token revocation (`jti`), scoped guest sessions for joining rooms, and STOMP WebSocket `CONNECT` authentication via `WebSocketAuthChannelInterceptor`.
-- **Role-Based Authorization**: `HOST`, `CO_HOST`, `LISTENER`, and `ADMIN`. Host-only operations (start/end party, lock/unlock, kick participants, transfer host, generate invitations) are strictly enforced. Only `HOST` and `CO_HOST` receive LiveKit publish permissions.
-- **Room Lifecycle State Machine**: Explicit `RoomLifecycleStateMachine` enforcing `CREATED → ACTIVE → ENDED` (and `CREATED → ENDED`) while rejecting invalid transitions with `409 Conflict`.
-- **Normalized PostgreSQL Schema + Flyway**:
-  - `users`, `listening_rooms`, `room_participants`, `room_invitations`
-  - Partial unique indexes (`uk_active_room_user`, `uk_active_room_guest`) preventing duplicate active participation at the database level alongside pessimistic locking on room joins.
-- **Web Audio Capture Capabilities**: `AudioCaptureSource` and `AudioSourceType` (`BROWSER_TAB_AUDIO`, `BROWSER_SYSTEM_AUDIO`) advertise supported browser capture options via `/api/v1/streaming/capabilities`.
-
----
-
-## Running Locally
-
-### Option 1: Full Stack with Docker Compose (Recommended)
-
-Includes PostgreSQL 16, Redis 7, LiveKit SFU, Coturn TURN server, Spring Boot Backend, and Next.js Frontend:
+The Spring Boot `dev` profile (active by default) uses embedded H2 in PostgreSQL compatibility mode and in-memory presence/revocation fallbacks (`REDIS_ENABLED=false`).
 
 ```bash
-cp .env.example .env
-# Edit .env and replace placeholder passwords/keys before booting
-docker compose up --build
-```
-
-- **Frontend**: http://localhost:3000
-- **Backend API**: http://localhost:8080
-- **Actuator Health / Probes**: http://localhost:8080/actuator/health (`/liveness`, `/readiness`)
-- **LiveKit SFU**: ws://localhost:7880
-- **Operations & Observability Guide**: [docs/OPERATIONS.md](docs/OPERATIONS.md)
-- **Performance & Reliability Guide**: [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
-- **LiveKit Cloud Setup Guide**: [docs/LIVEKIT_CLOUD.md](docs/LIVEKIT_CLOUD.md)
-- **Railway Deployment Guide**: [docs/RAILWAY_DEPLOYMENT.md](docs/RAILWAY_DEPLOYMENT.md)
-- **Vercel Frontend Deployment Guide**: [docs/VERCEL_DEPLOYMENT.md](docs/VERCEL_DEPLOYMENT.md)
-- **Production Networking, CORS, CSP & WebSocket Guide**: [docs/PRODUCTION_NETWORKING.md](docs/PRODUCTION_NETWORKING.md)
-- **Production Service Integration Blueprint**: [docs/PRODUCTION_INTEGRATION.md](docs/PRODUCTION_INTEGRATION.md)
-
-### Option 2: Backend & Frontend Dev Mode (No Docker Required)
-
-The Spring Boot `dev` profile automatically uses embedded H2 (PostgreSQL compatibility mode) and an in-memory presence/revocation fallback when Redis is not running:
-
-```bash
-# Terminal 1 — Backend
+# Terminal 1 — Backend (http://localhost:8080)
 cd backend
 ./mvnw spring-boot:run
 
-# Terminal 2 — Frontend
+# Terminal 2 — Frontend (http://localhost:3000)
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
----
+> [!TIP]
+> Real multi-participant WebRTC audio streaming requires a running LiveKit server (`ws://localhost:7880` by default in dev, or LiveKit Cloud credentials). Use Option 2 below when testing live audio transport end-to-end.
 
-## Running Tests
+### Option 2: Full Local Stack with Docker Compose
 
-```bash
-# Backend unit & integration tests
-cd backend
-./mvnw -B test
-
-# Frontend unit tests, typecheck & production build
-cd frontend
-npm test
-npx tsc --noEmit
-npm run build
-```
-
-Integration tests in `JamSyncApiIntegrationTest` verify registration, login, guest invitation joining, duplicate participation prevention, role-based authorization (`403 Forbidden`), LiveKit token claims, host transfer, room lifecycle state machine (`409 Conflict` on invalid transitions), and JWT logout revocation. `PostgresTestcontainersIT` validates the Flyway PostgreSQL schema and partial unique indexes against a real PostgreSQL container when Docker is available.
-
-### GitHub Actions CI
-
-`.github/workflows/ci.yml` runs on pushes to `main` and development branches as well as pull requests targeting `main`:
-- **Backend**: Java 21 (Temurin) + Maven cache → `cd backend && ./mvnw -B verify` (Surefire + Postgres/Redis Testcontainers)
-- **Frontend**: Node.js 26 + npm cache (`frontend/package-lock.json`) → `npm ci`, `npm test`, `npx tsc --noEmit`, and `npm run build`
-
-### Two-Browser End-to-End Audio Verification
-
-When the full Docker Compose stack is running (`docker compose up -d --build`), you can execute the automated two-browser Chrome WebRTC audio E2E suite:
+Includes PostgreSQL 16, Redis 7, LiveKit Server v1.8, Coturn STUN/TURN, Spring Boot backend (`docker` profile with Flyway), and Next.js frontend:
 
 ```bash
-cd frontend
-npm run test:e2e
+cp .env.example .env
+# Edit .env to replace placeholder passwords and secrets before starting
+docker compose up --build
 ```
 
-This launches independent Chrome sessions using a local Web Audio synthesizer tab, verifies real `getDisplayMedia()` browser-tab capture through LiveKit SFU and Coturn TURN relay, measures non-silent audio energy at the listener `<audio>` element, and validates Co-Host playback, late joiner autoplay unlock, tab-close `onended`, refresh recovery, and error guards.
+- **Frontend**: `http://localhost:3000`
+- **Backend API**: `http://localhost:8080`
+- **Actuator Health**: `http://localhost:8080/actuator/health` (`/liveness`, `/readiness`)
+- **Local LiveKit SFU**: `ws://localhost:7880`
 
-For final human audible playback verification:
-
-1. **Host (Chrome / Edge Window 1)**: Register/sign in, create a listening room, click **Start Listening Party**, open a YouTube/Spotify Web tab in the same browser, click **Share Browser Tab Audio**, choose that tab in the picker with **Share tab audio** checked, and confirm **TRANSMITTING LIVE**.
-2. **Listener (Chrome / Edge Incognito Window 2)**: Open the generated invitation link, join with a display name, and click **Enable Audio Playback** if the browser blocks autoplay.
-3. **Verify**: Host audio is audible on speakers/headphones with zero duplicate playback; volume slider and mute toggle work; a third listener joining late hears the active stream; clicking **Stop Sharing Audio** (or stopping via the browser bar) returns the listener UI to **Host stopped sharing**; and network reconnect does not attach duplicate `<audio>` streams.
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for prerequisite details and troubleshooting.
 
 ---
 
-## Production Deployment Architecture
+## Environment Configuration Reference
 
-| Component | Platform | Configuration |
+Never commit real secrets or place backend/database/LiveKit API secrets inside `NEXT_PUBLIC_*` frontend variables.
+
+### Backend Variables (`backend/src/main/resources/application.yml`, `application-prod.yml`)
+
+| Variable | Purpose | Production Requirement |
 | :--- | :--- | :--- |
-| Frontend (`frontend/`) | **Vercel** | Root directory `frontend`, Next.js App Router |
-| Backend (`backend/`) | **Railway** | Root directory `backend`, Dockerfile + `backend/railway.toml`, `SPRING_PROFILES_ACTIVE=prod` |
-| Database | **Railway PostgreSQL** | Flyway migrations (`V1__init_schema.sql`, `V2__performance_indexes.sql`), `ddl-auto: validate` |
-| Cache & Presence | **Railway Redis** | `REDISHOST`, `REDISPORT`, `REDISUSER`, `REDISPASSWORD`, optional `SPRING_DATA_REDIS_SSL` |
-| Real-Time Audio | **LiveKit Cloud** | `wss://<project>.livekit.cloud`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` |
+| `SPRING_PROFILES_ACTIVE` | Active Spring profile (`dev`, `docker`, `prod`) | `prod` |
+| `PORT` / `SERVER_PORT` | HTTP server port (Render injects `PORT`) | Provided by platform (`8080` fallback) |
+| `SPRING_DATASOURCE_URL` | JDBC PostgreSQL URL (or derived from `PGHOST`, `PGPORT`, `PGDATABASE`, `PGSSLMODE`) | Required; TLS `sslmode=require` (or `verify-ca`/`verify-full`) |
+| `SPRING_DATASOURCE_USERNAME` / `SPRING_DATASOURCE_PASSWORD` | Database credentials (or `PGUSER`, `PGPASSWORD`) | Required |
+| `DB_POOL_MAX_SIZE`, `DB_POOL_MIN_IDLE`, `DB_CONNECTION_TIMEOUT_MS`, `DB_CONNECT_TIMEOUT_SECONDS`, `DB_SOCKET_TIMEOUT_SECONDS` | HikariCP & PostgreSQL driver pool/socket timeouts | Optional (`10`, `2`, `5000`, `5`, `15` defaults) |
+| `SPRING_DATA_REDIS_HOST`, `SPRING_DATA_REDIS_PORT`, `SPRING_DATA_REDIS_USERNAME`, `SPRING_DATA_REDIS_PASSWORD`, `SPRING_DATA_REDIS_SSL` | Upstash Redis host, port (`6379`), user (`default`), password, TLS (`true`) (also supports `REDISHOST`, `REDISPORT`, `REDISUSER`, `REDISPASSWORD` or `SPRING_DATA_REDIS_URL`) | Required with TLS enabled and non-empty password |
+| `REDIS_COMMAND_TIMEOUT`, `REDIS_CONNECT_TIMEOUT`, `REDIS_ENABLED` | Redis timeouts (`3s` in `prod`) and Redis toggle (`true` in `prod`) | Optional (`true` in `prod`) |
+| `JWT_SECRET` | HS256 JWT signing secret (minimum 32 bytes; dev defaults rejected in `prod`) | Required |
+| `JWT_EXPIRATION_MS`, `GUEST_JWT_EXPIRATION_MS` | Registered (`86400000` / 24h) and guest (`21600000` / 6h) token TTLs | Optional |
+| `LIVEKIT_URL`, `LIVEKIT_PUBLIC_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | LiveKit Cloud project WSS URL and API credentials | Required (`wss://...livekit.cloud`) |
+| `LIVEKIT_TOKEN_TTL_SECONDS`, `LIVEKIT_HEALTH_PROBE_ENABLED` | Short-lived media token TTL (`300` s default) and SFU health probe toggle (`true` in `prod`) | Optional |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated allowed frontend origins (no wildcards `*`) | Required (`https://jam-sync-sigma.vercel.app`) |
+| `FRONTEND_BASE_URL` | Base URL used when generating shareable invitation links | Required (`https://jam-sync-sigma.vercel.app`) |
+| `JAMSYNC_STUN_URL`, `JAMSYNC_TURN_URL`, `JAMSYNC_TURN_USER`, `JAMSYNC_TURN_PASSWORD` | Optional custom ICE STUN/TURN parameters (LiveKit Cloud supplies built-in TURN in prod) | Optional |
 
-### Railway Backend Environment Variables (`SPRING_PROFILES_ACTIVE=prod`)
+### Frontend Variables (`frontend/`)
 
-- `SPRING_PROFILES_ACTIVE=prod`
-- `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` (or `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`)
-- `REDISHOST`, `REDISPORT`, `REDISUSER`, `REDISPASSWORD` (plus `SPRING_DATA_REDIS_SSL=true` if TLS is enabled)
-- `JWT_SECRET` (random secret, minimum 32 bytes; `ProductionSecurityValidator` rejects dev defaults in `prod`)
-- `LIVEKIT_PUBLIC_URL` (`wss://<your-project>.livekit.cloud`), `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`
-- `CORS_ALLOWED_ORIGINS` (`https://<your-app>.vercel.app`)
-- `FRONTEND_BASE_URL` (`https://<your-app>.vercel.app`)
+| Variable | Purpose | Production Example |
+| :--- | :--- | :--- |
+| `NEXT_PUBLIC_API_URL` | Backend HTTPS base URL for REST calls | `https://jamsync-backend-23ze.onrender.com` |
+| `NEXT_PUBLIC_WS_URL` | SockJS/STOMP endpoint URL (defaults to `${NEXT_PUBLIC_API_URL}/ws` if omitted) | `https://jamsync-backend-23ze.onrender.com/ws` |
+| `NEXT_PUBLIC_LIVEKIT_URL` | Fallback LiveKit WSS URL | `wss://<project>.livekit.cloud` |
+| `NEXT_CSP_REPORT_ONLY` | When `"true"`, serves CSP as `Content-Security-Policy-Report-Only` instead of enforcing | `false` / unset |
 
-### Vercel Frontend Environment Variables
+---
 
-- `NEXT_PUBLIC_API_URL` (`https://<your-backend>.up.railway.app`)
-- `NEXT_PUBLIC_WS_URL` (`https://<your-backend>.up.railway.app/ws` — defaults to `${NEXT_PUBLIC_API_URL}/ws` if omitted)
-- `NEXT_PUBLIC_LIVEKIT_URL` (`wss://<your-project>.livekit.cloud`)
+## Testing & Verification
 
-Never expose `JWT_SECRET`, `LIVEKIT_API_SECRET`, database passwords, or Redis passwords via `NEXT_PUBLIC_*`.
+```bash
+# Backend unit and H2 integration tests (Surefire)
+cd backend && ./mvnw -B test
+
+# Backend full verification including Failsafe Testcontainers ITs (requires Docker)
+cd backend && ./mvnw -B verify
+
+# Frontend unit tests (LiveKit lifecycle, validation, observability)
+cd frontend && npm test
+
+# Frontend TypeScript check and production Next.js build
+cd frontend && npx tsc --noEmit && npm run build
+```
+
+With the full Docker Compose stack running (`docker compose up -d --build`), the automated two-browser Chrome WebRTC E2E test suite can be run via:
+
+```bash
+cd frontend && npm run test:e2e
+```
+
+GitHub Actions CI (`.github/workflows/ci.yml`) runs `./mvnw -B verify` on the backend (Java 21) and `npm ci && npm test && npx tsc --noEmit && npm run build` on the frontend (Node.js 26).
+
+---
+
+## Documentation
+
+| Document | Audience & Scope |
+| :--- | :--- |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System architecture, auth/room flows, state machine, browser tab audio, and moderation outbox |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Prerequisites, local H2 & Docker Compose setup, test commands, and local troubleshooting |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Render, Vercel, Neon PostgreSQL, Upstash Redis, LiveKit Cloud setup, Flyway migrations, and rollbacks |
+| [docs/SECURITY.md](docs/SECURITY.md) | Auth, RBAC, TLS validation, CORS/CSP, LiveKit least-privilege grants, outbox reliability, and limitations |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Actuator health/readiness probes, Prometheus metrics, JSON logs, outbox dead-letter recovery, and runbooks |
+
+Additional historical/reference guides in `docs/` (`LIVEKIT_CLOUD.md`, `VERCEL_DEPLOYMENT.md`, `PERFORMANCE.md`, `PRODUCTION_NETWORKING.md`, `PRODUCTION_INTEGRATION.md`, `RAILWAY_*.md`) include earlier Railway target blueprints; use the five core guides above as the authoritative documentation for the current Render + Neon + Upstash + Vercel + LiveKit Cloud deployment.
+
+---
+
+## Browser Support & Known Limitations
+
+- **Browser Tab Audio Capture**: Works best on **Desktop Chrome** and **Desktop Edge** via **Share tab audio**. Safari and Firefox restrict tab/screen audio capture through `getDisplayMedia()`, and macOS browsers do not allow arbitrary full-system desktop audio capture via WebRTC.
+- **Single-Instance Backend Scaling**: Real-time STOMP delivery uses Spring's in-memory simple message broker (`RoomEventPublisher` sequence counters and `RateLimitingFilter` counters are also per-instance), so Render backend scaling is constrained to `1` instance unless replaced with an external STOMP broker relay and distributed rate limiter.
+- **Render Cold Starts & Sleeping Schedulers**: On Render's free tier, idle sleep introduces cold-start latency on the first incoming request and pauses background `@Scheduled` jobs (`RoomCleanupScheduler`, `LiveKitModerationOutboxWorker`) until the instance receives traffic.
+- **LiveKit Moderation Verification Scope**: Server-side moderation Twirp calls and transactional outbox recovery are verified in automated unit and Testcontainers integration tests using mocked HTTP responses; live LiveKit Cloud verification must be exercised against the deployed cloud project.
