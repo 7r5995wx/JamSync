@@ -38,14 +38,17 @@ Hosts do not upload audio files, paste media URLs, or manage server-hosted playl
 
 ## Screenshots
 
-> [!NOTE]
-> Visual screenshot captures are not stored in the repository yet. Once captured from the live UI, place PNG/WebP assets under `docs/assets/` and replace the placeholders below.
+### Landing & Live Room Directory
 
-| View | Planned Asset Path | Description |
-| :--- | :--- | :--- |
-| **Landing & Room Directory** | `docs/assets/landing-directory.png` *(placeholder)* | Public listening rooms, login/register actions, and room creation modal |
-| **Host Audio Studio** | `docs/assets/host-studio.png` *(placeholder)* | `Share Browser Tab Audio` controls, live visualizer, and participant moderation panel |
-| **Listener Party Deck** | `docs/assets/listener-deck.png` *(placeholder)* | `Enable Audio Playback` unlock control, volume/mute controls, and real-time vibe feed |
+![JamSync Landing & Live Room Directory](docs/assets/landing-directory.png)
+
+### Host Broadcast Studio
+
+![JamSync Host Broadcast Console](docs/assets/host-studio.png)
+
+### Listener Deck & Room Notes
+
+![JamSync Listener Stage](docs/assets/listener-deck.png)
 
 ---
 
