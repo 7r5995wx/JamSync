@@ -19,6 +19,7 @@ import com.jamsync.room.repository.RoomInvitationRepository;
 import com.jamsync.room.service.RoomCodeGenerator;
 import com.jamsync.room.service.RoomLifecycleStateMachine;
 import com.jamsync.room.service.RoomServiceImpl;
+import com.jamsync.streaming.livekit.LiveKitRoomModerationService;
 import com.jamsync.user.entity.User;
 import com.jamsync.user.entity.UserRole;
 import com.jamsync.user.repository.UserRepository;
@@ -51,6 +52,8 @@ class RoomServiceImplTest {
     private UserRepository userRepository;
     @Mock
     private RoomEventPublisher eventPublisher;
+    @Mock
+    private LiveKitRoomModerationService liveKitModerationService;
 
     private RoomServiceImpl roomService;
     private RoomPresenceStore presenceStore;
@@ -67,7 +70,8 @@ class RoomServiceImplTest {
                 new RoomCodeGenerator(),
                 new RoomMapper(),
                 presenceStore,
-                eventPublisher
+                eventPublisher,
+                liveKitModerationService
         );
     }
 
@@ -159,6 +163,13 @@ class RoomServiceImplTest {
         verify(participantRepository).markAllLeftByRoomId(eq(roomId), any(Instant.class), eq(ConnectionStatus.LEFT));
         verify(eventPublisher).publish(eq("JAM-END01"), eq(RoomEventType.ROOM_ENDED), eq("HostDJ"), any());
         verify(eventPublisher).resetSequence("JAM-END01");
+        verify(liveKitModerationService).deleteRoom("JAM-END01");
+
+        // Repeated end-party request on already-ENDED room must be safe and idempotent
+        RoomDetailResponse repeated = roomService.endParty("JAM-END01", hostPrincipal);
+        assertEquals(RoomStatus.ENDED, repeated.room().status());
+        verify(liveKitModerationService, times(2)).deleteRoom("JAM-END01");
+        verify(eventPublisher, times(1)).publish(eq("JAM-END01"), eq(RoomEventType.ROOM_ENDED), eq("HostDJ"), any());
     }
 
     @Test

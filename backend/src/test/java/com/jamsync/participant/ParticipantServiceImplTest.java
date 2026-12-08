@@ -5,6 +5,7 @@ import com.jamsync.auth.security.JamSyncUserPrincipal;
 import com.jamsync.auth.service.AuthService;
 import com.jamsync.common.exception.BadRequestException;
 import com.jamsync.common.exception.ForbiddenException;
+import com.jamsync.common.exception.ResourceNotFoundException;
 import com.jamsync.infrastructure.redis.InMemoryRoomPresenceStore;
 import com.jamsync.infrastructure.redis.RoomPresenceStore;
 import com.jamsync.participant.dto.JoinRoomRequest;
@@ -21,6 +22,7 @@ import com.jamsync.room.entity.RoomVisibility;
 import com.jamsync.room.mapper.RoomMapper;
 import com.jamsync.room.repository.ListeningRoomRepository;
 import com.jamsync.room.repository.RoomInvitationRepository;
+import com.jamsync.streaming.livekit.LiveKitRoomModerationService;
 import com.jamsync.user.entity.User;
 import com.jamsync.user.entity.UserRole;
 import com.jamsync.user.repository.UserRepository;
@@ -57,6 +59,8 @@ class ParticipantServiceImplTest {
     private AuthService authService;
     @Mock
     private RoomEventPublisher eventPublisher;
+    @Mock
+    private LiveKitRoomModerationService liveKitModerationService;
 
     private RoomPresenceStore presenceStore;
     private ParticipantServiceImpl participantService;
@@ -76,7 +80,8 @@ class ParticipantServiceImplTest {
                 authService,
                 new RoomMapper(),
                 presenceStore,
-                eventPublisher
+                eventPublisher,
+                liveKitModerationService
         );
 
         roomId = UUID.randomUUID();
@@ -287,5 +292,80 @@ class ParticipantServiceImplTest {
         assertThrows(ForbiddenException.class, () ->
                 participantService.joinRoom(new JoinRoomRequest("JAM-PRIV88", null, "Anon"), null));
         verify(authService, never()).createGuestSession(any());
+    }
+
+    @Test
+    void kickingParticipantTriggersLiveKitRemovalAndHandlesRepeatedOrCrossRoomSafely() {
+        UUID kickedParticipantId = UUID.randomUUID();
+        RoomParticipant target = RoomParticipant.builder()
+                .id(kickedParticipantId)
+                .roomId(roomId)
+                .userId(UUID.randomUUID())
+                .displayName("Troublemaker")
+                .role(ParticipantRole.LISTENER)
+                .joinedAt(Instant.now())
+                .connectionStatus(ConnectionStatus.CONNECTED)
+                .build();
+
+        when(roomRepository.findByRoomCodeForUpdate("JAM-PART01")).thenReturn(Optional.of(activeRoom));
+        when(participantRepository.findByIdAndRoomIdAndLeftAtIsNull(kickedParticipantId, roomId))
+                .thenReturn(Optional.of(target))
+                .thenReturn(Optional.empty());
+        when(participantRepository.findByIdAndRoomId(kickedParticipantId, roomId))
+                .thenReturn(Optional.of(target));
+        when(liveKitModerationService.removeParticipant("JAM-PART01", kickedParticipantId.toString()))
+                .thenReturn(LiveKitRoomModerationService.LiveKitSyncResult.failed(3, "IOException"));
+
+        JamSyncUserPrincipal hostPrincipal = new JamSyncUserPrincipal(
+                hostUserId, null, "DJ_Host", UserRole.HOST, false, "jti-host", Instant.now().plusSeconds(600));
+
+        // Even if LiveKit API fails, DB kick remains committed (not rolled back or left active)
+        assertDoesNotThrow(() -> participantService.removeParticipant("JAM-PART01", kickedParticipantId, hostPrincipal));
+        assertEquals(ConnectionStatus.KICKED, target.getConnectionStatus());
+        assertNotNull(target.getLeftAt());
+
+        // Second kick request for same already-kicked participant is idempotent without duplicate STOMP event
+        assertDoesNotThrow(() -> participantService.removeParticipant("JAM-PART01", kickedParticipantId, hostPrincipal));
+        verify(liveKitModerationService, times(2)).removeParticipant("JAM-PART01", kickedParticipantId.toString());
+        verify(eventPublisher, times(1)).publish(eq("JAM-PART01"), eq(RoomEventType.PARTICIPANT_REMOVED), eq("DJ_Host"), any());
+
+        // Cross-room participant ID must fail with ResourceNotFoundException and never invoke LiveKit removal
+        UUID otherRoomParticipantId = UUID.randomUUID();
+        when(participantRepository.findByIdAndRoomIdAndLeftAtIsNull(otherRoomParticipantId, roomId)).thenReturn(Optional.empty());
+        when(participantRepository.findByIdAndRoomId(otherRoomParticipantId, roomId)).thenReturn(Optional.empty());
+        assertThrows(ResourceNotFoundException.class, () ->
+                participantService.removeParticipant("JAM-PART01", otherRoomParticipantId, hostPrincipal));
+        verify(liveKitModerationService, never()).removeParticipant("JAM-PART01", otherRoomParticipantId.toString());
+    }
+
+    @Test
+    void demotingCoHostTriggersLiveKitPermissionUpdateWhilePromotionDoesNot() {
+        UUID coHostParticipantId = UUID.randomUUID();
+        RoomParticipant coHostParticipant = RoomParticipant.builder()
+                .id(coHostParticipantId)
+                .roomId(roomId)
+                .userId(UUID.randomUUID())
+                .displayName("CoHost_Sam")
+                .role(ParticipantRole.CO_HOST)
+                .joinedAt(Instant.now())
+                .connectionStatus(ConnectionStatus.CONNECTED)
+                .build();
+
+        when(roomRepository.findByRoomCodeForUpdate("JAM-PART01")).thenReturn(Optional.of(activeRoom));
+        when(participantRepository.findByIdAndRoomIdAndLeftAtIsNull(coHostParticipantId, roomId))
+                .thenReturn(Optional.of(coHostParticipant));
+        when(participantRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(liveKitModerationService.demoteParticipantToListener("JAM-PART01", coHostParticipantId.toString()))
+                .thenReturn(LiveKitRoomModerationService.LiveKitSyncResult.applied(1));
+
+        JamSyncUserPrincipal hostPrincipal = new JamSyncUserPrincipal(
+                hostUserId, null, "DJ_Host", UserRole.HOST, false, "jti-host", Instant.now().plusSeconds(600));
+
+        participantService.updateParticipantRole("JAM-PART01", coHostParticipantId, ParticipantRole.LISTENER, hostPrincipal);
+        verify(liveKitModerationService).demoteParticipantToListener("JAM-PART01", coHostParticipantId.toString());
+
+        // Promoting listener -> co-host should NOT call demoteParticipantToListener
+        participantService.updateParticipantRole("JAM-PART01", coHostParticipantId, ParticipantRole.CO_HOST, hostPrincipal);
+        verifyNoMoreInteractions(liveKitModerationService);
     }
 }

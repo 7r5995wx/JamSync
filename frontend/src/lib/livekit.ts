@@ -1,5 +1,6 @@
 import {
   AudioPresets,
+  DisconnectReason,
   LocalAudioTrack,
   RemoteAudioTrack,
   RemoteTrack,
@@ -206,7 +207,403 @@ export interface LiveKitConnectCallbacks {
   onRemoteAudioUnsubscribed: (trackSid?: string) => void;
   onRemoteAudioMutedChanged?: (muted: boolean) => void;
   onAudioPlaybackStatusChanged?: (canPlayback: boolean) => void;
-  onConnectionStateChanged?: (state: RealtimeConnectionState, detail?: string) => void;
+  onConnectionStateChanged?: (
+    state: RealtimeConnectionState,
+    detail?: string,
+    disconnectReason?: DisconnectReason
+  ) => void;
+  onLocalPermissionsChanged?: (canPublish: boolean) => void;
+}
+
+const DEFAULT_TOKEN_SKEW_MS = 15_000;
+const NON_RECOVERABLE_DISCONNECT_REASONS = new Set<number>([
+  DisconnectReason.CLIENT_INITIATED,
+  DisconnectReason.DUPLICATE_IDENTITY,
+  DisconnectReason.PARTICIPANT_REMOVED,
+  DisconnectReason.ROOM_DELETED,
+  DisconnectReason.ROOM_CLOSED,
+]);
+
+export function isStreamingTokenExpired(
+  tokenInfo: Pick<StreamingTokenResponse, "expiresAt">,
+  nowMs: number = Date.now(),
+  skewMs: number = DEFAULT_TOKEN_SKEW_MS
+): boolean {
+  if (!tokenInfo.expiresAt) {
+    return false;
+  }
+  const expiresAtMs = Date.parse(tokenInfo.expiresAt);
+  if (!Number.isFinite(expiresAtMs)) {
+    return true;
+  }
+  return expiresAtMs - Math.max(0, skewMs) <= nowMs;
+}
+
+export function isRecoverableLiveKitDisconnect(
+  reason?: DisconnectReason | number
+): boolean {
+  if (reason === undefined || reason === null) {
+    return true;
+  }
+  return !NON_RECOVERABLE_DISCONNECT_REASONS.has(Number(reason));
+}
+
+export function isTerminalStreamingError(err: unknown): boolean {
+  const maybeStatus = (err as { status?: unknown } | null)?.status;
+  return maybeStatus === 401 || maybeStatus === 403 || maybeStatus === 404 || maybeStatus === 409;
+}
+
+export interface ControlledReconnectOptions {
+  fetchToken: () => Promise<StreamingTokenResponse>;
+  connectWithToken: (token: StreamingTokenResponse) => Promise<void>;
+  shouldContinue: () => boolean;
+  expectedIdentity?: () => string | null | undefined;
+  getEpoch?: () => number;
+  isTerminalError?: (err: unknown) => boolean;
+  onTerminalFailure?: (err: unknown) => void;
+  onRetryExhausted?: (err: unknown) => void;
+  maxAttempts?: number;
+  baseDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * Coordinates controlled recovery after an unexpected LiveKit disconnect by always
+ * requesting a newly authorized backend token before reconnecting, aborting immediately
+ * if invalidated by a newer connection epoch, kicked user, or ended room.
+ */
+export function createControlledLiveKitReconnector(options: ControlledReconnectOptions) {
+  const maxAttempts = Math.max(1, options.maxAttempts ?? 3);
+  const baseDelayMs = Math.max(0, options.baseDelayMs ?? 1000);
+  const isTerminalError = options.isTerminalError ?? isTerminalStreamingError;
+
+  let activePromise: Promise<boolean> | null = null;
+  let generation = 0;
+  let activeTimer: ReturnType<typeof setTimeout> | null = null;
+  let cancelActiveSleep: (() => void) | null = null;
+
+  const clearPendingSleep = () => {
+    if (activeTimer !== null) {
+      clearTimeout(activeTimer);
+      activeTimer = null;
+    }
+    if (cancelActiveSleep) {
+      const resolveSleep = cancelActiveSleep;
+      cancelActiveSleep = null;
+      resolveSleep();
+    }
+  };
+
+  const waitBackoff = (ms: number): Promise<void> => {
+    if (options.sleep) {
+      return options.sleep(ms);
+    }
+    return new Promise<void>((resolve) => {
+      cancelActiveSleep = resolve;
+      activeTimer = setTimeout(() => {
+        activeTimer = null;
+        if (cancelActiveSleep === resolve) {
+          cancelActiveSleep = null;
+        }
+        resolve();
+      }, ms);
+    });
+  };
+
+  const invalidate = () => {
+    generation += 1;
+    clearPendingSleep();
+  };
+
+  return {
+    isReconnecting: () => activePromise !== null,
+    invalidate,
+    trigger: (): Promise<boolean> => {
+      if (activePromise) {
+        return activePromise;
+      }
+
+      const myGeneration = generation;
+      const triggerEpoch = options.getEpoch?.();
+      const isStillValid = () =>
+        generation === myGeneration &&
+        (triggerEpoch === undefined || options.getEpoch?.() === triggerEpoch) &&
+        options.shouldContinue();
+
+      const promise = (async () => {
+        let lastError: unknown = null;
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          if (!isStillValid()) {
+            return false;
+          }
+          if (attempt > 1 && baseDelayMs > 0) {
+            await waitBackoff(baseDelayMs * 2 ** (attempt - 2));
+            if (!isStillValid()) {
+              return false;
+            }
+          }
+
+          try {
+            const freshToken = await options.fetchToken();
+            if (!isStillValid()) {
+              return false;
+            }
+            const expectedId = options.expectedIdentity?.();
+            if (expectedId && freshToken.identity !== expectedId) {
+              throw new Error("Participant identity mismatch during LiveKit token renewal.");
+            }
+            await options.connectWithToken(freshToken);
+            return isStillValid();
+          } catch (err) {
+            if (!isStillValid()) {
+              return false;
+            }
+            lastError = err;
+            if (isTerminalError(err)) {
+              options.onTerminalFailure?.(err);
+              return false;
+            }
+          }
+        }
+        if (isStillValid()) {
+          options.onRetryExhausted?.(lastError);
+        }
+        return false;
+      })().finally(() => {
+        clearPendingSleep();
+        if (activePromise === promise) {
+          activePromise = null;
+        }
+      });
+
+      activePromise = promise;
+      return promise;
+    },
+  };
+}
+
+export interface LiveKitSessionCoordinatorOptions {
+  fetchToken: () => Promise<StreamingTokenResponse>;
+  callbacks: LiveKitConnectCallbacks;
+  roomFactory?: () => Room;
+  shouldContinue?: () => boolean;
+  expectedIdentity?: () => string | null | undefined;
+  maxReconnectAttempts?: number;
+  baseReconnectDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  onRoomConnected?: (room: Room, token: StreamingTokenResponse) => void;
+  onBroadcastDisconnected?: (reason?: DisconnectReason) => void;
+  onDuplicateIdentityDisconnect?: () => void;
+  onParticipantRemovedDisconnect?: () => void;
+  onRoomDeletedDisconnect?: () => void;
+  onTerminalReconnectFailure?: (err: unknown) => void;
+  onRetryExhausted?: (err: unknown) => void;
+}
+
+/**
+ * Coordinates a single LiveKit Room lifecycle with monotonic connection epochs so
+ * manual reconnects, role-change reconnects, and disconnect recovery cannot race,
+ * overwrite newer connections, or leave stale local broadcasting state behind.
+ */
+export function createLiveKitSessionCoordinator(options: LiveKitSessionCoordinatorOptions) {
+  let epoch = 0;
+  let activeRoom: Room | null = null;
+  let disposed = false;
+  const intentionalRooms = new WeakSet<Room>();
+
+  const defaultRoomFactory = () =>
+    new Room({
+      adaptiveStream: true,
+      dynacast: false,
+      audioCaptureDefaults: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+      },
+      publishDefaults: {
+        audioPreset: AudioPresets.musicHighQualityStereo,
+        forceStereo: true,
+        dtx: false,
+        red: true,
+      },
+    });
+
+  const disconnectRoomSafely = async (room: Room | null) => {
+    if (!room) return;
+    intentionalRooms.add(room);
+    if (activeRoom === room) {
+      activeRoom = null;
+    }
+    if (typeof room.disconnect === "function") {
+      try {
+        await room.disconnect();
+      } catch {
+        // Ignore disconnect cleanup errors on stale rooms
+      }
+    }
+  };
+
+  const canStayConnected = () => !disposed && (options.shouldContinue ? options.shouldContinue() : true);
+
+  const connectWithEpoch = async (
+    targetEpoch: number,
+    prefetchedToken?: StreamingTokenResponse
+  ): Promise<boolean> => {
+    if (!canStayConnected() || epoch !== targetEpoch) {
+      return false;
+    }
+
+    await disconnectRoomSafely(activeRoom);
+    if (!canStayConnected() || epoch !== targetEpoch) {
+      return false;
+    }
+
+    const token = prefetchedToken ?? (await options.fetchToken());
+    if (!canStayConnected() || epoch !== targetEpoch) {
+      return false;
+    }
+
+    const expectedId = options.expectedIdentity?.();
+    if (expectedId && token.identity !== expectedId) {
+      throw new Error("Participant identity mismatch during LiveKit connect.");
+    }
+
+    const candidateRoom = (options.roomFactory ?? defaultRoomFactory)();
+    const isCurrentRoomEvent = () =>
+      !disposed &&
+      epoch === targetEpoch &&
+      !intentionalRooms.has(candidateRoom) &&
+      (activeRoom === null || activeRoom === candidateRoom);
+
+    const connectedRoom = await connectToLiveKitRoom(
+      token,
+      {
+        onRemoteAudioSubscribed: (track, stream, sid) => {
+          if (isCurrentRoomEvent()) {
+            options.callbacks.onRemoteAudioSubscribed(track, stream, sid);
+          }
+        },
+        onRemoteAudioUnsubscribed: (sid) => {
+          if (isCurrentRoomEvent()) {
+            options.callbacks.onRemoteAudioUnsubscribed(sid);
+          }
+        },
+        onRemoteAudioMutedChanged: (muted) => {
+          if (isCurrentRoomEvent()) {
+            options.callbacks.onRemoteAudioMutedChanged?.(muted);
+          }
+        },
+        onAudioPlaybackStatusChanged: (canPlayback) => {
+          if (isCurrentRoomEvent()) {
+            options.callbacks.onAudioPlaybackStatusChanged?.(canPlayback);
+          }
+        },
+        onLocalPermissionsChanged: (canPublish) => {
+          if (isCurrentRoomEvent()) {
+            options.callbacks.onLocalPermissionsChanged?.(canPublish);
+          }
+        },
+        onConnectionStateChanged: (nextState, detail, reason) => {
+          if (!isCurrentRoomEvent()) {
+            return;
+          }
+          if (nextState === "disconnected") {
+            if (activeRoom === candidateRoom) {
+              activeRoom = null;
+            }
+            options.onBroadcastDisconnected?.(reason);
+          }
+          options.callbacks.onConnectionStateChanged?.(nextState, detail, reason);
+
+          if (nextState !== "disconnected") {
+            return;
+          }
+          if (reason === DisconnectReason.PARTICIPANT_REMOVED) {
+            epoch += 1;
+            reconnector.invalidate();
+            options.onParticipantRemovedDisconnect?.();
+            return;
+          }
+          if (reason === DisconnectReason.ROOM_DELETED || reason === DisconnectReason.ROOM_CLOSED) {
+            epoch += 1;
+            reconnector.invalidate();
+            options.onRoomDeletedDisconnect?.();
+            return;
+          }
+          if (reason === DisconnectReason.DUPLICATE_IDENTITY) {
+            epoch += 1;
+            reconnector.invalidate();
+            options.onDuplicateIdentityDisconnect?.();
+            return;
+          }
+          if (reason === DisconnectReason.CLIENT_INITIATED) {
+            reconnector.invalidate();
+            return;
+          }
+          if (canStayConnected() && epoch === targetEpoch && isRecoverableLiveKitDisconnect(reason)) {
+            void reconnector.trigger();
+          }
+        },
+      },
+      () => candidateRoom
+    );
+
+    if (!canStayConnected() || epoch !== targetEpoch) {
+      await disconnectRoomSafely(connectedRoom);
+      return false;
+    }
+
+    activeRoom = connectedRoom;
+    options.onRoomConnected?.(connectedRoom, token);
+    return true;
+  };
+
+  const reconnector = createControlledLiveKitReconnector({
+    fetchToken: options.fetchToken,
+    connectWithToken: async (freshToken) => {
+      const targetEpoch = epoch;
+      await connectWithEpoch(targetEpoch, freshToken);
+    },
+    shouldContinue: canStayConnected,
+    expectedIdentity: options.expectedIdentity,
+    getEpoch: () => epoch,
+    onTerminalFailure: (err) => {
+      epoch += 1;
+      reconnector.invalidate();
+      options.onTerminalReconnectFailure?.(err);
+    },
+    onRetryExhausted: (err) => {
+      options.onRetryExhausted?.(err);
+    },
+    maxAttempts: options.maxReconnectAttempts,
+    baseDelayMs: options.baseReconnectDelayMs,
+    sleep: options.sleep,
+  });
+
+  return {
+    getEpoch: () => epoch,
+    getActiveRoom: () => activeRoom,
+    isReconnecting: () => reconnector.isReconnecting(),
+    connect: async (prefetchedToken?: StreamingTokenResponse): Promise<boolean> => {
+      if (!canStayConnected()) {
+        return false;
+      }
+      const nextEpoch = ++epoch;
+      reconnector.invalidate();
+      return connectWithEpoch(nextEpoch, prefetchedToken);
+    },
+    stop: async () => {
+      epoch += 1;
+      reconnector.invalidate();
+      await disconnectRoomSafely(activeRoom);
+    },
+    dispose: async () => {
+      disposed = true;
+      epoch += 1;
+      reconnector.invalidate();
+      await disconnectRoomSafely(activeRoom);
+    },
+  };
 }
 
 export function attachExistingRemoteAudio(
@@ -413,12 +810,28 @@ export async function connectToLiveKitRoom(
   room.on(RoomEvent.Disconnected, (reason) => {
     activeRemoteSid = null;
     callbacks.onRemoteAudioUnsubscribed();
-    callbacks.onConnectionStateChanged?.("disconnected", reason ? String(reason) : undefined);
+    callbacks.onConnectionStateChanged?.(
+      "disconnected",
+      reason !== undefined ? String(reason) : undefined,
+      reason
+    );
+  });
+
+  room.on(RoomEvent.ParticipantPermissionsChanged, (_prevPermissions, participant) => {
+    if (participant === room.localParticipant) {
+      callbacks.onLocalPermissionsChanged?.(Boolean(room.localParticipant.permissions?.canPublish));
+    }
   });
 
   room.on(RoomEvent.MediaDevicesError, (err) => {
     callbacks.onConnectionStateChanged?.("failed", err?.message || "Media device error");
   });
+
+  if (isStreamingTokenExpired(tokenInfo)) {
+    const expiredError = new Error("LiveKit streaming token has expired before connect.");
+    callbacks.onConnectionStateChanged?.("failed", expiredError.message);
+    throw expiredError;
+  }
 
   const url = resolveLiveKitServerUrl(tokenInfo.livekitUrl);
   try {

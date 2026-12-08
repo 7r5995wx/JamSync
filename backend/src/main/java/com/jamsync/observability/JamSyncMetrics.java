@@ -207,6 +207,24 @@ public class JamSyncMetrics {
                 .record(durationNanos, TimeUnit.NANOSECONDS);
     }
 
+    public void recordLiveKitModeration(String operation, String outcome) {
+        Counter.builder("jamsync.livekit.moderation")
+                .description("LiveKit server-side moderation and room cleanup outcomes")
+                .tag("operation", boundTag(operation))
+                .tag("outcome", boundTag(outcome))
+                .register(registry)
+                .increment();
+    }
+
+    public void recordLiveKitOutboxOutcome(String operation, String outcome) {
+        Counter.builder("jamsync.livekit.outbox")
+                .description("Durable LiveKit moderation outbox outcomes")
+                .tag("operation", boundTag(operation))
+                .tag("outcome", boundTag(outcome))
+                .register(registry)
+                .increment();
+    }
+
     public void recordWebSocketConnected() {
         activeWebSocketSessions.incrementAndGet();
         Counter.builder("jamsync.websocket.connections")

@@ -8,6 +8,7 @@ import com.jamsync.common.exception.ResourceNotFoundException;
 import com.jamsync.infrastructure.redis.RoomPresenceStore;
 import com.jamsync.observability.JamSyncMetrics;
 import com.jamsync.observability.ObservabilityContext;
+import com.jamsync.participant.entity.ConnectionStatus;
 import com.jamsync.participant.entity.ParticipantRole;
 import com.jamsync.participant.entity.RoomParticipant;
 import com.jamsync.participant.repository.RoomParticipantRepository;
@@ -253,15 +254,23 @@ public class StreamingServiceImpl implements StreamingService {
         if (principal == null) {
             throw new ForbiddenException("Join the room before requesting streaming access");
         }
+        Optional<RoomParticipant> participantOpt;
         if (!principal.guest() && principal.userId() != null) {
-            return participantRepository.findByRoomIdAndUserIdAndLeftAtIsNull(room.getId(), principal.userId())
-                    .orElseThrow(() -> new ForbiddenException("You must join the room before streaming"));
+            participantOpt = participantRepository.findByRoomIdAndUserIdAndLeftAtIsNull(room.getId(), principal.userId());
+        } else if (principal.guestSessionId() != null) {
+            participantOpt = participantRepository.findByRoomIdAndGuestSessionIdAndLeftAtIsNull(room.getId(), principal.guestSessionId());
+        } else {
+            throw new ForbiddenException("You must join the room before streaming");
         }
-        if (principal.guestSessionId() != null) {
-            return participantRepository.findByRoomIdAndGuestSessionIdAndLeftAtIsNull(room.getId(), principal.guestSessionId())
-                    .orElseThrow(() -> new ForbiddenException("You must join the room before streaming"));
+
+        RoomParticipant participant = participantOpt
+                .orElseThrow(() -> new ForbiddenException("You must join the room before streaming"));
+        if (participant.getConnectionStatus() == ConnectionStatus.KICKED
+                || participant.getConnectionStatus() == ConnectionStatus.LEFT
+                || participant.getLeftAt() != null) {
+            throw new ForbiddenException("Removed or departed participants cannot obtain a streaming token");
         }
-        throw new ForbiddenException("You must join the room before streaming");
+        return participant;
     }
 
     private AudioSourceType parseSourceType(String value) {

@@ -76,6 +76,36 @@ public class LiveKitTokenService {
         return new IssuedLiveKitToken(jwt, expiresAt, canPublish, true);
     }
 
+    /**
+     * Generates a short-lived server-to-server JWT for invoking LiveKit RoomService Twirp APIs.
+     */
+    public String createServerApiToken(String roomName, boolean allowRoomCreate) {
+        if (properties.apiKey() == null || properties.apiKey().isBlank()
+                || properties.apiSecret() == null || properties.apiSecret().length() < 32) {
+            throw new IllegalStateException("LiveKit server credentials are not properly configured");
+        }
+
+        Instant now = Instant.now();
+        Instant expiresAt = now.plusSeconds(60);
+
+        Map<String, Object> videoGrant = new LinkedHashMap<>();
+        videoGrant.put("roomAdmin", true);
+        videoGrant.put("room", roomName);
+        if (allowRoomCreate) {
+            videoGrant.put("roomCreate", true);
+        }
+
+        Map<String, Object> claims = new LinkedHashMap<>();
+        claims.put("iss", properties.apiKey());
+        claims.put("sub", "jamsync-backend");
+        claims.put("jti", UUID.randomUUID().toString());
+        claims.put("nbf", now.getEpochSecond());
+        claims.put("exp", expiresAt.getEpochSecond());
+        claims.put("video", videoGrant);
+
+        return sign(claims, roomName, "server-api", ParticipantRole.HOST);
+    }
+
     private String serializeMetadata(ParticipantRole role) {
         try {
             return objectMapper.writeValueAsString(Map.of("role", role.name()));

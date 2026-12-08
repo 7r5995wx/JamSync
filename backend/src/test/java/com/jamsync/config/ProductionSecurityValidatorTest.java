@@ -286,4 +286,149 @@ class ProductionSecurityValidatorTest {
         );
         assertThrows(IllegalStateException.class, invalidRedisPort::validateConfiguration);
     }
+
+    @Test
+    void externalPostgresAndRedisHostsMustEnforceTlsAndRejectPlaintextFallbacks() {
+        LiveKitConfig.LiveKitProperties validLk = new LiveKitConfig.LiveKitProperties(
+                "wss://jamsync.livekit.cloud",
+                "wss://jamsync.livekit.cloud",
+                "APIprodKey123",
+                "prod-livekit-secret-key-at-least-32-chars",
+                14400L
+        );
+        String validJwt = "prod-jwt-signing-secret-key-at-least-32-bytes";
+        String externalPgSecret = "neon-super-secret-password-999";
+        String externalRedisSecret = "upstash-super-secret-token-888";
+
+        // Valid external Neon PostgreSQL (?sslmode=require) + Upstash Redis (ssl.enabled=true)
+        ProductionSecurityValidator validExternalTls = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                null,
+                "jdbc:postgresql://ep-cool-leaf.us-east-2.aws.neon.tech:5432/neondb?sslmode=require",
+                null,
+                null,
+                null,
+                "mature-seal-12345.upstash.io",
+                6379,
+                externalRedisSecret,
+                true,
+                List.of("https://jam-sync-sigma.vercel.app"),
+                "https://jam-sync-sigma.vercel.app"
+        );
+        assertDoesNotThrow(validExternalTls::validateConfiguration);
+
+        // Valid verify-full + rediss:// URI
+        ProductionSecurityValidator validVerifyFullAndRediss = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                null,
+                "jdbc:postgresql://ep-cool-leaf.us-east-2.aws.neon.tech/neondb?sslmode=verify-full",
+                null,
+                null,
+                "rediss://default:" + externalRedisSecret + "@mature-seal-12345.upstash.io:6379",
+                "",
+                6379,
+                "",
+                true,
+                List.of("https://jam-sync-sigma.vercel.app"),
+                "https://jam-sync-sigma.vercel.app"
+        );
+        assertDoesNotThrow(validVerifyFullAndRediss::validateConfiguration);
+
+        // External PostgreSQL with sslmode=prefer -> must be rejected
+        ProductionSecurityValidator pgPrefer = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                null,
+                "jdbc:postgresql://user:" + externalPgSecret + "@ep-cool-leaf.us-east-2.aws.neon.tech:5432/neondb?sslmode=prefer",
+                null,
+                null,
+                null,
+                "mature-seal-12345.upstash.io",
+                6379,
+                externalRedisSecret,
+                true,
+                List.of("https://jam-sync-sigma.vercel.app"),
+                "https://jam-sync-sigma.vercel.app"
+        );
+        IllegalStateException pgPreferEx = assertThrows(IllegalStateException.class, pgPrefer::validateConfiguration);
+        assertFalse(pgPreferEx.getMessage().contains(externalPgSecret));
+        assertFalse(pgPreferEx.getMessage().contains("ep-cool-leaf"));
+
+        // External PostgreSQL omitting sslmode completely (SPRING_DATASOURCE_URL override without TLS) -> rejected
+        ProductionSecurityValidator pgMissingSsl = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                null,
+                "jdbc:postgresql://ep-cool-leaf.us-east-2.aws.neon.tech:5432/neondb",
+                null,
+                null,
+                null,
+                "mature-seal-12345.upstash.io",
+                6379,
+                externalRedisSecret,
+                true,
+                List.of("https://jam-sync-sigma.vercel.app"),
+                "https://jam-sync-sigma.vercel.app"
+        );
+        assertThrows(IllegalStateException.class, pgMissingSsl::validateConfiguration);
+
+        // URL sslmode=disable overrides Hikari property sslmode=require -> rejected
+        ProductionSecurityValidator pgUrlPrecedenceDisable = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                null,
+                "jdbc:postgresql://ep-cool-leaf.us-east-2.aws.neon.tech:5432/neondb?sslmode=disable",
+                "require",
+                null,
+                null,
+                "mature-seal-12345.upstash.io",
+                6379,
+                externalRedisSecret,
+                true,
+                List.of("https://jam-sync-sigma.vercel.app"),
+                "https://jam-sync-sigma.vercel.app"
+        );
+        assertThrows(IllegalStateException.class, pgUrlPrecedenceDisable::validateConfiguration);
+
+        // External Redis with SPRING_DATA_REDIS_SSL=false -> must be rejected
+        ProductionSecurityValidator redisSslFalse = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                null,
+                "jdbc:postgresql://ep-cool-leaf.us-east-2.aws.neon.tech:5432/neondb?sslmode=require",
+                null,
+                null,
+                null,
+                "mature-seal-12345.upstash.io",
+                6379,
+                externalRedisSecret,
+                false,
+                List.of("https://jam-sync-sigma.vercel.app"),
+                "https://jam-sync-sigma.vercel.app"
+        );
+        IllegalStateException redisSslEx = assertThrows(IllegalStateException.class, redisSslFalse::validateConfiguration);
+        assertFalse(redisSslEx.getMessage().contains(externalRedisSecret));
+
+        // External Redis URL with plaintext redis:// even if redisSslEnabled=true -> must be rejected
+        ProductionSecurityValidator redisPlainUri = new ProductionSecurityValidator(
+                validJwt,
+                validLk,
+                null,
+                "jdbc:postgresql://ep-cool-leaf.us-east-2.aws.neon.tech:5432/neondb?sslmode=require",
+                null,
+                null,
+                "redis://default:" + externalRedisSecret + "@mature-seal-12345.upstash.io:6379",
+                "",
+                6379,
+                "",
+                true,
+                List.of("https://jam-sync-sigma.vercel.app"),
+                "https://jam-sync-sigma.vercel.app"
+        );
+        IllegalStateException redisUriEx = assertThrows(IllegalStateException.class, redisPlainUri::validateConfiguration);
+        assertFalse(redisUriEx.getMessage().contains(externalRedisSecret));
+        assertFalse(redisUriEx.getMessage().contains("mature-seal-12345"));
+    }
 }

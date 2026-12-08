@@ -18,6 +18,7 @@ import com.jamsync.room.repository.ListeningRoomRepository;
 import com.jamsync.streaming.dto.AudioSourceType;
 import com.jamsync.streaming.dto.BroadcastSessionResponse;
 import com.jamsync.streaming.dto.BroadcastStateRequest;
+import com.jamsync.streaming.dto.StreamingTokenResponse;
 import com.jamsync.streaming.livekit.LiveKitStreamingProvider;
 import com.jamsync.streaming.livekit.LiveKitTokenService;
 import com.jamsync.streaming.service.StreamingServiceImpl;
@@ -32,7 +33,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -234,5 +237,40 @@ class StreamingServiceImplTest {
                 new BroadcastStateRequest(true, AudioSourceType.BROWSER_TAB_AUDIO, "Tab"),
                 outsider
         ));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void demotedParticipantReceivesListenerOnlyTokenIgnoringJwtRoleClaim() {
+        when(roomRepository.findByRoomCodeIgnoreCase("JAM-STREAM1")).thenReturn(Optional.of(activeRoom));
+        UUID demotedParticipantId = UUID.randomUUID();
+        RoomParticipant demotedListener = RoomParticipant.builder()
+                .id(demotedParticipantId)
+                .roomId(roomId)
+                .userId(coHostUserId)
+                .displayName("DemotedCoHost")
+                .role(ParticipantRole.LISTENER)
+                .joinedAt(Instant.now())
+                .connectionStatus(ConnectionStatus.CONNECTED)
+                .build();
+        when(participantRepository.findByRoomIdAndUserIdAndLeftAtIsNull(roomId, coHostUserId))
+                .thenReturn(Optional.of(demotedListener));
+
+        // Even if the caller's auth JWT carries UserRole.HOST, LiveKit token must obey persisted ParticipantRole.LISTENER
+        JamSyncUserPrincipal staleClaimPrincipal = new JamSyncUserPrincipal(
+                coHostUserId, null, "DemotedCoHost", UserRole.HOST, false, "jti-stale", Instant.now().plusSeconds(600));
+
+        StreamingTokenResponse tokenResponse = streamingService.issueToken("JAM-STREAM1", staleClaimPrincipal);
+
+        assertFalse(tokenResponse.canPublish());
+        assertTrue(tokenResponse.canSubscribe());
+
+        String[] parts = tokenResponse.token().split("\\.");
+        byte[] decoded = Base64.getUrlDecoder().decode(parts[1]);
+        Map<String, Object> payload = new ObjectMapper().readValue(decoded, Map.class);
+        Map<String, Object> video = (Map<String, Object>) payload.get("video");
+        assertEquals(false, video.get("canPublish"));
+        assertEquals(false, video.get("roomAdmin"));
+        assertNull(video.get("canPublishSources"));
     }
 }

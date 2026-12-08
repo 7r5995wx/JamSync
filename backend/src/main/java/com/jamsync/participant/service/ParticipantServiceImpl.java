@@ -28,12 +28,13 @@ import com.jamsync.room.mapper.RoomMapper;
 import com.jamsync.room.repository.ListeningRoomRepository;
 import com.jamsync.room.repository.RoomInvitationRepository;
 import com.jamsync.room.service.RoomAccessPolicy;
+import com.jamsync.streaming.livekit.LiveKitModerationDispatcher;
+import com.jamsync.streaming.livekit.LiveKitRoomModerationService;
 import com.jamsync.user.entity.User;
 import com.jamsync.user.entity.UserRole;
 import com.jamsync.user.repository.UserRepository;
 import com.jamsync.websocket.event.RoomEventType;
 import com.jamsync.websocket.handler.RoomEventPublisher;
-import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,7 +48,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Service
-@RequiredArgsConstructor
 public class ParticipantServiceImpl implements ParticipantService {
 
     private static final Logger log = LoggerFactory.getLogger(ParticipantServiceImpl.class);
@@ -60,7 +60,80 @@ public class ParticipantServiceImpl implements ParticipantService {
     private final RoomMapper roomMapper;
     private final RoomPresenceStore presenceStore;
     private final RoomEventPublisher eventPublisher;
+    private final LiveKitModerationDispatcher moderationDispatcher;
     private JamSyncMetrics metrics;
+
+    public ParticipantServiceImpl(
+            ListeningRoomRepository roomRepository,
+            RoomInvitationRepository invitationRepository,
+            RoomParticipantRepository participantRepository,
+            UserRepository userRepository,
+            AuthService authService,
+            RoomMapper roomMapper,
+            RoomPresenceStore presenceStore,
+            RoomEventPublisher eventPublisher
+    ) {
+        this(
+                roomRepository,
+                invitationRepository,
+                participantRepository,
+                userRepository,
+                authService,
+                roomMapper,
+                presenceStore,
+                eventPublisher,
+                LiveKitModerationDispatcher.direct(LiveKitRoomModerationService.NO_OP)
+        );
+    }
+
+    public ParticipantServiceImpl(
+            ListeningRoomRepository roomRepository,
+            RoomInvitationRepository invitationRepository,
+            RoomParticipantRepository participantRepository,
+            UserRepository userRepository,
+            AuthService authService,
+            RoomMapper roomMapper,
+            RoomPresenceStore presenceStore,
+            RoomEventPublisher eventPublisher,
+            LiveKitRoomModerationService liveKitModerationService
+    ) {
+        this(
+                roomRepository,
+                invitationRepository,
+                participantRepository,
+                userRepository,
+                authService,
+                roomMapper,
+                presenceStore,
+                eventPublisher,
+                LiveKitModerationDispatcher.direct(liveKitModerationService)
+        );
+    }
+
+    @Autowired
+    public ParticipantServiceImpl(
+            ListeningRoomRepository roomRepository,
+            RoomInvitationRepository invitationRepository,
+            RoomParticipantRepository participantRepository,
+            UserRepository userRepository,
+            AuthService authService,
+            RoomMapper roomMapper,
+            RoomPresenceStore presenceStore,
+            RoomEventPublisher eventPublisher,
+            LiveKitModerationDispatcher moderationDispatcher
+    ) {
+        this.roomRepository = roomRepository;
+        this.invitationRepository = invitationRepository;
+        this.participantRepository = participantRepository;
+        this.userRepository = userRepository;
+        this.authService = authService;
+        this.roomMapper = roomMapper;
+        this.presenceStore = presenceStore;
+        this.eventPublisher = eventPublisher;
+        this.moderationDispatcher = moderationDispatcher != null
+                ? moderationDispatcher
+                : LiveKitModerationDispatcher.direct(LiveKitRoomModerationService.NO_OP);
+    }
 
     @Autowired(required = false)
     public void setMetrics(JamSyncMetrics metrics) {
@@ -240,9 +313,21 @@ public class ParticipantServiceImpl implements ParticipantService {
 
         requireHostOrAdmin(room, principal);
 
-        RoomParticipant target = participantRepository.findByIdAndRoomIdAndLeftAtIsNull(participantId, room.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Participant not found in room"));
+        Optional<RoomParticipant> activeTarget = participantRepository.findByIdAndRoomIdAndLeftAtIsNull(participantId, room.getId());
+        if (activeTarget.isEmpty()) {
+            RoomParticipant existingTarget = participantRepository.findByIdAndRoomId(participantId, room.getId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Participant not found in room"));
+            if (existingTarget.getRole() == ParticipantRole.HOST) {
+                throw new BadRequestException("CANNOT_REMOVE_HOST", "The host cannot be removed. Transfer host privileges or end the party instead.");
+            }
+            presenceStore.markParticipantOffline(room.getId(), existingTarget.getId());
+            moderationDispatcher.enqueueRemoveParticipant(room.getRoomCode(), existingTarget.getId().toString());
+            log.info("Idempotent remove for already removed participant roomCode={} targetParticipantId={} actor={}",
+                    room.getRoomCode(), existingTarget.getId(), principal.username());
+            return;
+        }
 
+        RoomParticipant target = activeTarget.get();
         if (target.getRole() == ParticipantRole.HOST) {
             throw new BadRequestException("CANNOT_REMOVE_HOST", "The host cannot be removed. Transfer host privileges or end the party instead.");
         }
@@ -274,6 +359,8 @@ public class ParticipantServiceImpl implements ParticipantService {
                 "guestSessionId", target.getGuestSessionId() != null ? target.getGuestSessionId() : "",
                 "displayName", target.getDisplayName()
         ));
+
+        moderationDispatcher.enqueueRemoveParticipant(room.getRoomCode(), target.getId().toString());
     }
 
     @Override
@@ -303,6 +390,7 @@ public class ParticipantServiceImpl implements ParticipantService {
             throw new BadRequestException("GUEST_CANNOT_BE_COHOST", "Guest participants cannot be promoted to co-host");
         }
 
+        ParticipantRole previousRole = target.getRole();
         target.setRole(newRole);
         RoomParticipant saved = participantRepository.save(target);
 
@@ -331,6 +419,10 @@ public class ParticipantServiceImpl implements ParticipantService {
                 "displayName", saved.getDisplayName(),
                 "role", saved.getRole().name()
         ));
+
+        if (previousRole == ParticipantRole.CO_HOST && newRole == ParticipantRole.LISTENER) {
+            moderationDispatcher.enqueueDemoteCoHost(room.getRoomCode(), saved.getId().toString());
+        }
 
         return roomMapper.toParticipantResponse(saved);
     }

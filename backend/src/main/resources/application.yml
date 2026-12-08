@@ -61,7 +61,7 @@ jamsync:
     public-url: ${LIVEKIT_PUBLIC_URL:ws://localhost:7880}
     api-key: ${LIVEKIT_API_KEY:devkey}
     api-secret: ${LIVEKIT_API_SECRET:jamsync-livekit-secret-key-min-32-chars}
-    token-ttl-seconds: ${LIVEKIT_TOKEN_TTL_SECONDS:14400}
+    token-ttl-seconds: ${LIVEKIT_TOKEN_TTL_SECONDS:300}
     health-probe-enabled: ${LIVEKIT_HEALTH_PROBE_ENABLED:false}
   ice:
     stun-url: ${JAMSYNC_STUN_URL:stun:stun.l.google.com:19302}

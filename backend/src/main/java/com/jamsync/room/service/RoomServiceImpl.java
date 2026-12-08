@@ -25,12 +25,13 @@ import com.jamsync.room.entity.RoomVisibility;
 import com.jamsync.room.mapper.RoomMapper;
 import com.jamsync.room.repository.ListeningRoomRepository;
 import com.jamsync.room.repository.RoomInvitationRepository;
+import com.jamsync.streaming.livekit.LiveKitModerationDispatcher;
+import com.jamsync.streaming.livekit.LiveKitRoomModerationService;
 import com.jamsync.user.entity.User;
 import com.jamsync.user.entity.UserRole;
 import com.jamsync.user.repository.UserRepository;
 import com.jamsync.websocket.event.RoomEventType;
 import com.jamsync.websocket.handler.RoomEventPublisher;
-import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,7 +50,6 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
 public class RoomServiceImpl implements RoomService {
 
     private static final Logger log = LoggerFactory.getLogger(RoomServiceImpl.class);
@@ -63,7 +63,86 @@ public class RoomServiceImpl implements RoomService {
     private final RoomMapper roomMapper;
     private final RoomPresenceStore presenceStore;
     private final RoomEventPublisher eventPublisher;
+    private final LiveKitModerationDispatcher moderationDispatcher;
     private JamSyncMetrics metrics;
+
+    public RoomServiceImpl(
+            ListeningRoomRepository roomRepository,
+            RoomInvitationRepository invitationRepository,
+            RoomParticipantRepository participantRepository,
+            UserRepository userRepository,
+            RoomLifecycleStateMachine stateMachine,
+            RoomCodeGenerator codeGenerator,
+            RoomMapper roomMapper,
+            RoomPresenceStore presenceStore,
+            RoomEventPublisher eventPublisher
+    ) {
+        this(
+                roomRepository,
+                invitationRepository,
+                participantRepository,
+                userRepository,
+                stateMachine,
+                codeGenerator,
+                roomMapper,
+                presenceStore,
+                eventPublisher,
+                LiveKitModerationDispatcher.direct(LiveKitRoomModerationService.NO_OP)
+        );
+    }
+
+    public RoomServiceImpl(
+            ListeningRoomRepository roomRepository,
+            RoomInvitationRepository invitationRepository,
+            RoomParticipantRepository participantRepository,
+            UserRepository userRepository,
+            RoomLifecycleStateMachine stateMachine,
+            RoomCodeGenerator codeGenerator,
+            RoomMapper roomMapper,
+            RoomPresenceStore presenceStore,
+            RoomEventPublisher eventPublisher,
+            LiveKitRoomModerationService liveKitModerationService
+    ) {
+        this(
+                roomRepository,
+                invitationRepository,
+                participantRepository,
+                userRepository,
+                stateMachine,
+                codeGenerator,
+                roomMapper,
+                presenceStore,
+                eventPublisher,
+                LiveKitModerationDispatcher.direct(liveKitModerationService)
+        );
+    }
+
+    @Autowired
+    public RoomServiceImpl(
+            ListeningRoomRepository roomRepository,
+            RoomInvitationRepository invitationRepository,
+            RoomParticipantRepository participantRepository,
+            UserRepository userRepository,
+            RoomLifecycleStateMachine stateMachine,
+            RoomCodeGenerator codeGenerator,
+            RoomMapper roomMapper,
+            RoomPresenceStore presenceStore,
+            RoomEventPublisher eventPublisher,
+            LiveKitModerationDispatcher moderationDispatcher
+    ) {
+        this.roomRepository = roomRepository;
+        this.invitationRepository = invitationRepository;
+        this.participantRepository = participantRepository;
+        this.userRepository = userRepository;
+        this.stateMachine = stateMachine;
+        this.codeGenerator = codeGenerator;
+        this.roomMapper = roomMapper;
+        this.presenceStore = presenceStore;
+        this.eventPublisher = eventPublisher;
+        this.moderationDispatcher = moderationDispatcher != null
+                ? moderationDispatcher
+                : LiveKitModerationDispatcher.direct(LiveKitRoomModerationService.NO_OP);
+    }
 
     @Autowired(required = false)
     public void setMetrics(JamSyncMetrics metrics) {
@@ -194,6 +273,15 @@ public class RoomServiceImpl implements RoomService {
         ListeningRoom room = findRoomByCodeForUpdate(roomCode);
         requireHostOrAdmin(room, principal);
 
+        if (room.getStatus() == RoomStatus.ENDED) {
+            presenceStore.clearRoomPresence(room.getId());
+            presenceStore.clearBroadcastState(room.getId());
+            moderationDispatcher.enqueueDeleteRoom(room.getRoomCode());
+            log.info("Idempotent end-party request handled for already ended roomCode={} actor={}",
+                    room.getRoomCode(), principal.username());
+            return buildRoomDetail(room);
+        }
+
         RoomStatus previousStatus = room.getStatus();
         stateMachine.transition(room, RoomStatus.ENDED);
         ListeningRoom saved = roomRepository.save(room);
@@ -218,6 +306,8 @@ public class RoomServiceImpl implements RoomService {
                 "endedAt", saved.getEndedAt().toString()
         ));
         eventPublisher.resetSequence(saved.getRoomCode());
+
+        moderationDispatcher.enqueueDeleteRoom(saved.getRoomCode());
         return buildRoomDetail(saved);
     }
 

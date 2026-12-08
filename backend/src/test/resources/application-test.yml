@@ -28,3 +28,5 @@ jamsync:
     api-key: testkey
     api-secret: test-livekit-secret-key-must-be-at-least-32-bytes
     public-url: ws://localhost:7880
+    outbox:
+      scheduler-enabled: false

@@ -16,7 +16,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { formatClientError, getStoredIdentity, getStoredToken, jamSyncApi } from "@/lib/api";
 import {
   captureDeviceAudioForBroadcast,
-  connectToLiveKitRoom,
+  createLiveKitSessionCoordinator,
   publishAudioTrackSafely,
 } from "@/lib/livekit";
 import { JamSyncWsClient } from "@/lib/ws";
@@ -73,6 +73,7 @@ export default function RoomStudioPage() {
 
   const wsRef = useRef<JamSyncWsClient | null>(null);
   const lkRoomRef = useRef<LiveKitRoom | null>(null);
+  const lkCoordinatorRef = useRef<ReturnType<typeof createLiveKitSessionCoordinator> | null>(null);
   const publishedTrackRef = useRef<LocalAudioTrack | null>(null);
   const stopCaptureRef = useRef<(() => void) | null>(null);
   const broadcastLockRef = useRef(false);
@@ -84,11 +85,17 @@ export default function RoomStudioPage() {
   const connectLiveKitRef = useRef<(() => Promise<void>) | null>(null);
   const detailVersionRef = useRef(0);
   const wsHadDisconnectRef = useRef(false);
+  const roomStatusRef = useRef<RoomDetailResponse["room"]["status"] | null>(null);
+  const isKickedOrLeftRef = useRef(false);
+  const participantIdRef = useRef<string | null>(null);
 
   const applyRoomDetail = useCallback((next: RoomDetailResponse) => {
     detailVersionRef.current += 1;
+    roomStatusRef.current = next.room.status;
     setDetail(next);
   }, []);
+
+  const isRoomEnded = useCallback(() => roomStatusRef.current === "ENDED", []);
 
   const cleanupBroadcastLocally = useCallback(() => {
     stopCaptureRef.current?.();
@@ -100,11 +107,34 @@ export default function RoomStudioPage() {
     setBroadcastStatus("idle");
   }, []);
 
+  const syncBroadcastStoppedAfterDisconnect = useCallback(() => {
+    if (!isBroadcastingRef.current && !publishedTrackRef.current) {
+      return;
+    }
+    cleanupBroadcastLocally();
+    setDetail((prev) =>
+      prev
+        ? {
+            ...prev,
+            room: {
+              ...prev.room,
+              broadcasting: false,
+              broadcastSourceType: null,
+              broadcastSourceLabel: null,
+            },
+          }
+        : prev
+    );
+    setActionError("Audio sharing stopped because the media connection was interrupted. Click Share Browser Tab Audio once reconnected.");
+    void jamSyncApi.updateBroadcastState(roomCode, false).catch(() => undefined);
+  }, [cleanupBroadcastLocally, roomCode]);
+
   const refreshRoom = useCallback(async () => {
     const requestVersion = detailVersionRef.current;
     try {
       const latest = await jamSyncApi.getRoom(roomCode);
       if (!isMountedRef.current || detailVersionRef.current !== requestVersion) return;
+      roomStatusRef.current = latest.room.status;
       setDetail(latest);
       if (latest.room.broadcasting) {
         setHostStoppedSharing(false);
@@ -115,6 +145,7 @@ export default function RoomStudioPage() {
           (p) => (identity.userId && p.userId === identity.userId) || p.displayName === identity.username
         );
         if (match) {
+          participantIdRef.current = match.id;
           setCurrentParticipant(match);
           const nextCanBroadcast = match.role === "HOST" || match.role === "CO_HOST";
           const prevCanBroadcast = canBroadcastRef.current;
@@ -162,19 +193,51 @@ export default function RoomStudioPage() {
     }
   }, [cleanupBroadcastLocally, refreshRoom, roomCode]);
 
-  const connectLiveKit = useCallback(async () => {
-    setLivekitError(null);
-    setLivekitState("connecting");
-
-    if (lkRoomRef.current) {
-      await lkRoomRef.current.disconnect().catch(() => undefined);
-      lkRoomRef.current = null;
+  const getOrCreateCoordinator = useCallback(() => {
+    if (lkCoordinatorRef.current) {
+      return lkCoordinatorRef.current;
     }
-
-    try {
-      const lkToken = await jamSyncApi.issueStreamingToken(roomCode);
-      if (!isMountedRef.current) return;
-      const lkRoom = await connectToLiveKitRoom(lkToken, {
+    const coordinator = createLiveKitSessionCoordinator({
+      fetchToken: () => jamSyncApi.issueStreamingToken(roomCode),
+      shouldContinue: () =>
+        isMountedRef.current && !isKickedOrLeftRef.current && !isRoomEnded(),
+      expectedIdentity: () => participantIdRef.current,
+      onRoomConnected: (connectedRoom) => {
+        lkRoomRef.current = connectedRoom;
+      },
+      onBroadcastDisconnected: () => {
+        lkRoomRef.current = null;
+        syncBroadcastStoppedAfterDisconnect();
+      },
+      onDuplicateIdentityDisconnect: () => {
+        if (!isMountedRef.current) return;
+        setLivekitError("Audio session disconnected because this participant joined from another tab or window.");
+      },
+      onParticipantRemovedDisconnect: () => {
+        isKickedOrLeftRef.current = true;
+        if (!isMountedRef.current) return;
+        setLivekitError("You were removed from this listening room.");
+      },
+      onRoomDeletedDisconnect: () => {
+        roomStatusRef.current = "ENDED";
+      },
+      onTerminalReconnectFailure: (err) => {
+        isKickedOrLeftRef.current = true;
+        if (!isMountedRef.current) return;
+        setLivekitState("failed");
+        setLivekitError(
+          formatClientError(err, "You can no longer reconnect audio for this room.")
+        );
+        void refreshRoom();
+      },
+      onRetryExhausted: (err) => {
+        if (!isMountedRef.current) return;
+        setLivekitState("failed");
+        setLivekitError(
+          formatClientError(err, "Audio session disconnected. Click Reconnect Media to rejoin.")
+        );
+      },
+      callbacks: {
         onRemoteAudioSubscribed: (_track, stream) => {
           setRemoteStream(stream);
           setRemoteTrackMuted(false);
@@ -187,6 +250,18 @@ export default function RoomStudioPage() {
         },
         onRemoteAudioMutedChanged: setRemoteTrackMuted,
         onAudioPlaybackStatusChanged: setCanPlaybackAudio,
+        onLocalPermissionsChanged: (canPublish) => {
+          if (!isMountedRef.current) return;
+          if (!canPublish && isBroadcastingRef.current) {
+            if (lkRoomRef.current && publishedTrackRef.current) {
+              void lkRoomRef.current.localParticipant
+                .unpublishTrack(publishedTrackRef.current)
+                .catch(() => undefined);
+            }
+            syncBroadcastStoppedAfterDisconnect();
+          }
+          void refreshRoom();
+        },
         onConnectionStateChanged: (nextState, detailMsg) => {
           if (!isMountedRef.current) return;
           setLivekitState(nextState);
@@ -204,12 +279,17 @@ export default function RoomStudioPage() {
             void jamSyncApi.updateConnectionStatus(roomCode, "DISCONNECTED").catch(() => undefined);
           }
         },
-      });
-      if (!isMountedRef.current) {
-        await lkRoom.disconnect().catch(() => undefined);
-        return;
-      }
-      lkRoomRef.current = lkRoom;
+      },
+    });
+    lkCoordinatorRef.current = coordinator;
+    return coordinator;
+  }, [isRoomEnded, refreshRoom, roomCode, syncBroadcastStoppedAfterDisconnect]);
+
+  const connectLiveKit = useCallback(async () => {
+    setLivekitError(null);
+    setLivekitState("connecting");
+    try {
+      await getOrCreateCoordinator().connect();
     } catch (err) {
       if (!isMountedRef.current) return;
       setLivekitState("failed");
@@ -220,7 +300,7 @@ export default function RoomStudioPage() {
         )
       );
     }
-  }, [roomCode]);
+  }, [getOrCreateCoordinator]);
 
   useEffect(() => {
     connectLiveKitRef.current = connectLiveKit;
@@ -245,6 +325,7 @@ export default function RoomStudioPage() {
         if (cancelled) return;
 
         applyRoomDetail(joined.room);
+        participantIdRef.current = joined.participant.id;
         setCurrentParticipant(joined.participant);
         canBroadcastRef.current =
           joined.participant.role === "HOST" || joined.participant.role === "CO_HOST";
@@ -270,7 +351,11 @@ export default function RoomStudioPage() {
             if (evt.type === "PARTICIPANT_REMOVED") {
               const kickedId = String(evt.payload.participantId || "");
               if (kickedId && kickedId === joined.participant.id) {
+                isKickedOrLeftRef.current = true;
                 cleanupBroadcastLocally();
+                void lkCoordinatorRef.current?.dispose();
+                lkCoordinatorRef.current = null;
+                lkRoomRef.current = null;
                 router.push("/");
                 return;
               }
@@ -290,10 +375,12 @@ export default function RoomStudioPage() {
             }
 
             if (evt.type === "ROOM_ENDED") {
+              roomStatusRef.current = "ENDED";
               cleanupBroadcastLocally();
               setRemoteStream(null);
               setHostStoppedSharing(false);
-              void lkRoomRef.current?.disconnect().catch(() => undefined);
+              void lkCoordinatorRef.current?.stop();
+              lkRoomRef.current = null;
             }
 
             if (STATE_SYNC_EVENTS.has(evt.type)) {
@@ -350,7 +437,8 @@ export default function RoomStudioPage() {
       }
       cleanupBroadcastLocally();
       wsRef.current?.disconnect();
-      void lkRoomRef.current?.disconnect().catch(() => undefined);
+      void lkCoordinatorRef.current?.dispose();
+      lkCoordinatorRef.current = null;
       lkRoomRef.current = null;
     };
   }, [roomCode, router, refreshRoom, applyRoomDetail, cleanupBroadcastLocally, connectLiveKit]);
@@ -406,9 +494,11 @@ export default function RoomStudioPage() {
   };
 
   const handleLeave = async () => {
+    isKickedOrLeftRef.current = true;
     await stopBroadcast().catch(() => undefined);
     wsRef.current?.disconnect();
-    await lkRoomRef.current?.disconnect().catch(() => undefined);
+    await lkCoordinatorRef.current?.dispose();
+    lkCoordinatorRef.current = null;
     lkRoomRef.current = null;
     await jamSyncApi.leaveRoom(roomCode).catch(() => undefined);
     router.push("/");

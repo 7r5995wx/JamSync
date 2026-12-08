@@ -1,7 +1,7 @@
 # Production profile for Railway (PostgreSQL + Redis + Spring Boot) paired with Vercel frontend & LiveKit Cloud
 spring:
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${PGHOST:}:${PGPORT:5432}/${PGDATABASE:railway}?sslmode=${PGSSLMODE:prefer}}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${PGHOST:}:${PGPORT:5432}/${PGDATABASE:railway}?sslmode=${PGSSLMODE:require}}
     username: ${SPRING_DATASOURCE_USERNAME:${PGUSER:}}
     password: ${SPRING_DATASOURCE_PASSWORD:${PGPASSWORD:}}
     driver-class-name: org.postgresql.Driver
@@ -32,7 +32,7 @@ spring:
       lettuce:
         shutdown-timeout: 200ms
       ssl:
-        enabled: ${SPRING_DATA_REDIS_SSL:false}
+        enabled: ${SPRING_DATA_REDIS_SSL:true}
 
 server:
   forward-headers-strategy: native
@@ -56,7 +56,7 @@ jamsync:
     public-url: ${LIVEKIT_PUBLIC_URL:${LIVEKIT_URL:}}
     api-key: ${LIVEKIT_API_KEY:}
     api-secret: ${LIVEKIT_API_SECRET:}
-    token-ttl-seconds: ${LIVEKIT_TOKEN_TTL_SECONDS:14400}
+    token-ttl-seconds: ${LIVEKIT_TOKEN_TTL_SECONDS:300}
     health-probe-enabled: ${LIVEKIT_HEALTH_PROBE_ENABLED:true}
   ice:
     stun-url: ${JAMSYNC_STUN_URL:}

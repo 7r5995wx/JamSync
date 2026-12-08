@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import {
+  DisconnectReason,
   RemoteAudioTrack,
   RoomEvent,
   Track,
@@ -12,6 +13,10 @@ import {
   AudioCaptureError,
   captureDeviceAudioForBroadcast,
   connectToLiveKitRoom,
+  createControlledLiveKitReconnector,
+  createLiveKitSessionCoordinator,
+  isRecoverableLiveKitDisconnect,
+  isStreamingTokenExpired,
   publishAudioTrackSafely,
   resolveLiveKitServerUrl,
 } from "../src/lib/livekit";
@@ -79,14 +84,24 @@ class FakeRoom extends EventEmitter {
     },
   };
   connectCalls: Array<{ url: string; token: string; options?: unknown }> = [];
+  disconnectCalls = 0;
   shouldFailConnect = false;
+  connectGate: Promise<void> | null = null;
 
   async connect(url: string, token: string, options?: unknown) {
     this.connectCalls.push({ url, token, options });
+    if (this.connectGate) {
+      await this.connectGate;
+    }
     if (this.shouldFailConnect) {
       throw new Error("Connection refused");
     }
     this.emit(RoomEvent.Connected);
+  }
+
+  async disconnect() {
+    this.disconnectCalls += 1;
+    this.emit(RoomEvent.Disconnected, DisconnectReason.CLIENT_INITIATED);
   }
 }
 
@@ -543,4 +558,383 @@ test("resolveLiveKitServerUrl normalizes wss URLs, prefers backend URL, and bloc
   assert.equal(resolveLiveKitServerUrl(undefined, "wss://fallback.livekit.cloud/", "https:"), "wss://fallback.livekit.cloud");
   assert.throws(() => resolveLiveKitServerUrl("ws://localhost:7880", undefined, "https:"), /Insecure ws:\/\//i);
   assert.throws(() => resolveLiveKitServerUrl("http://localhost:7880", undefined, "http:"), /must start with wss:\/\/ or ws:\/\//i);
+});
+
+test("short-lived LiveKit token expiry check rejects stale tokens before connect", async () => {
+  const expiredToken: StreamingTokenResponse = {
+    ...sampleToken,
+    expiresAt: new Date(Date.now() - 10_000).toISOString(),
+  };
+  assert.equal(isStreamingTokenExpired(expiredToken), true);
+  assert.equal(isStreamingTokenExpired(sampleToken), false);
+
+  const fakeRoom = new FakeRoom();
+  await assert.rejects(
+    () =>
+      connectToLiveKitRoom(
+        expiredToken,
+        {
+          onRemoteAudioSubscribed: () => {},
+          onRemoteAudioUnsubscribed: () => {},
+        },
+        () => fakeRoom as unknown as Room
+      ),
+    /expired/i
+  );
+  assert.equal(fakeRoom.connectCalls.length, 0);
+});
+
+test("controlled LiveKit reconnector fetches fresh token, preserves identity, and aborts for kicked/ended rooms", async () => {
+  assert.equal(isRecoverableLiveKitDisconnect(DisconnectReason.PARTICIPANT_REMOVED), false);
+  assert.equal(isRecoverableLiveKitDisconnect(DisconnectReason.ROOM_DELETED), false);
+  assert.equal(isRecoverableLiveKitDisconnect(DisconnectReason.CLIENT_INITIATED), false);
+  assert.equal(isRecoverableLiveKitDisconnect(DisconnectReason.SERVER_SHUTDOWN), true);
+  assert.equal(isRecoverableLiveKitDisconnect(DisconnectReason.SIGNAL_CLOSE), true);
+
+  // 1. Transient failure retries with newly issued token from backend
+  let fetchCount = 0;
+  let connectedTokenValue = "";
+  const recoverable = createControlledLiveKitReconnector({
+    fetchToken: async () => {
+      fetchCount += 1;
+      return { ...sampleToken, token: `fresh-token-${fetchCount}` };
+    },
+    connectWithToken: async (tok) => {
+      if (fetchCount === 1) {
+        throw new Error("Transient transport failure");
+      }
+      connectedTokenValue = tok.token;
+    },
+    shouldContinue: () => true,
+    expectedIdentity: () => "participant-1",
+    maxAttempts: 3,
+    baseDelayMs: 0,
+  });
+
+  const recovered = await recoverable.trigger();
+  assert.equal(recovered, true);
+  assert.equal(fetchCount, 2);
+  assert.equal(connectedTokenValue, "fresh-token-2");
+
+  // 2. Removed/ended terminal errors (403/409) abort immediately without retrying
+  let terminalFetchAttempts = 0;
+  let terminalCallbackFired = 0;
+  const aborted = createControlledLiveKitReconnector({
+    fetchToken: async () => {
+      terminalFetchAttempts += 1;
+      const err = new Error("Forbidden") as Error & { status: number };
+      err.status = 403;
+      throw err;
+    },
+    connectWithToken: async () => {},
+    shouldContinue: () => true,
+    onTerminalFailure: () => {
+      terminalCallbackFired += 1;
+    },
+    maxAttempts: 3,
+    baseDelayMs: 0,
+  });
+
+  const abortedResult = await aborted.trigger();
+  assert.equal(abortedResult, false);
+  assert.equal(terminalFetchAttempts, 1);
+  assert.equal(terminalCallbackFired, 1);
+
+  // 3. Identity mismatch is refused cleanly
+  let identityMismatchExhausted = 0;
+  const mismatch = createControlledLiveKitReconnector({
+    fetchToken: async () => ({ ...sampleToken, identity: "different-identity" }),
+    connectWithToken: async () => {
+      throw new Error("Should not connect on wrong identity");
+    },
+    shouldContinue: () => true,
+    expectedIdentity: () => "participant-1",
+    maxAttempts: 1,
+    baseDelayMs: 0,
+    onRetryExhausted: () => {
+      identityMismatchExhausted += 1;
+    },
+  });
+  assert.equal(await mismatch.trigger(), false);
+  assert.equal(identityMismatchExhausted, 1);
+});
+
+test("RoomEvent.ParticipantPermissionsChanged notifies local permission downgrade immediately", async () => {
+  const fakeRoom = new FakeRoom();
+  const permUpdates: boolean[] = [];
+
+  await connectToLiveKitRoom(
+    sampleToken,
+    {
+      onRemoteAudioSubscribed: () => {},
+      onRemoteAudioUnsubscribed: () => {},
+      onLocalPermissionsChanged: (canPublish) => permUpdates.push(canPublish),
+    },
+    () => fakeRoom as unknown as Room
+  );
+
+  fakeRoom.localParticipant.permissions = { canPublish: false };
+  fakeRoom.emit(RoomEvent.ParticipantPermissionsChanged, { canPublish: true }, fakeRoom.localParticipant);
+
+  assert.deepEqual(permUpdates, [false]);
+});
+
+test("session coordinator clears stale host broadcast state on recoverable disconnect and allows re-sharing after reconnect", async () => {
+  const rooms: FakeRoom[] = [];
+  let tokenCounter = 0;
+  let isBroadcasting = true;
+  let publishedTrack: LocalAudioTrack | null = ({ stop() {} } as unknown as LocalAudioTrack);
+  let captureStoppedCount = 0;
+  let disconnectCleanupCount = 0;
+  const states: RealtimeConnectionState[] = [];
+
+  const coordinator = createLiveKitSessionCoordinator({
+    fetchToken: async () => {
+      tokenCounter += 1;
+      return { ...sampleToken, token: `host-token-${tokenCounter}` };
+    },
+    roomFactory: () => {
+      const r = new FakeRoom();
+      rooms.push(r);
+      return r as unknown as Room;
+    },
+    onBroadcastDisconnected: () => {
+      disconnectCleanupCount += 1;
+      if (isBroadcasting || publishedTrack) {
+        captureStoppedCount += 1;
+        publishedTrack = null;
+        isBroadcasting = false;
+      }
+    },
+    callbacks: {
+      onRemoteAudioSubscribed: () => {},
+      onRemoteAudioUnsubscribed: () => {},
+      onConnectionStateChanged: (s) => states.push(s),
+    },
+    maxReconnectAttempts: 3,
+    baseReconnectDelayMs: 0,
+  });
+
+  await coordinator.connect();
+  assert.equal(rooms.length, 1);
+
+  const initialTrack = publishedTrack!;
+  await publishAudioTrackSafely(rooms[0] as unknown as Room, initialTrack);
+  assert.equal(rooms[0].localParticipant.audioTrackPublications.size, 1);
+
+  // Recoverable SIGNAL_CLOSE disconnect while host is broadcasting
+  rooms[0].emit(RoomEvent.Disconnected, DisconnectReason.SIGNAL_CLOSE);
+  // Wait for async reconnector tick
+  await new Promise((r) => setTimeout(r, 20));
+
+  // Local broadcast state is cleared without auto-restarting capture, and new room reconnected cleanly
+  assert.equal(disconnectCleanupCount, 1);
+  assert.equal(captureStoppedCount, 1);
+  assert.equal(isBroadcasting, false);
+  assert.equal(publishedTrack, null);
+  assert.equal(rooms.length, 2);
+  assert.equal(coordinator.getActiveRoom(), rooms[1] as unknown as Room);
+  assert.equal(tokenCounter, 2);
+  assert.equal(rooms[1].localParticipant.audioTrackPublications.size, 0);
+  assert.equal(states.at(-1), "connected");
+
+  // Host can explicitly start sharing again on the new connected Room
+  const secondTrack = ({ stop() {} } as unknown as LocalAudioTrack);
+  await publishAudioTrackSafely(coordinator.getActiveRoom()!, secondTrack);
+  assert.equal(rooms[1].localParticipant.audioTrackPublications.size, 1);
+
+  await coordinator.dispose();
+});
+
+test("DUPLICATE_IDENTITY clears host broadcast state and does not trigger auto-reconnect", async () => {
+  const rooms: FakeRoom[] = [];
+  let tokenFetches = 0;
+  let isBroadcasting = true;
+  let publishedTrack: LocalAudioTrack | null = ({ stop() {} } as unknown as LocalAudioTrack);
+  let duplicateBannerCount = 0;
+
+  const coordinator = createLiveKitSessionCoordinator({
+    fetchToken: async () => {
+      tokenFetches += 1;
+      return sampleToken;
+    },
+    roomFactory: () => {
+      const r = new FakeRoom();
+      rooms.push(r);
+      return r as unknown as Room;
+    },
+    onBroadcastDisconnected: () => {
+      isBroadcasting = false;
+      publishedTrack = null;
+    },
+    onDuplicateIdentityDisconnect: () => {
+      duplicateBannerCount += 1;
+    },
+    callbacks: {
+      onRemoteAudioSubscribed: () => {},
+      onRemoteAudioUnsubscribed: () => {},
+    },
+    maxReconnectAttempts: 3,
+    baseReconnectDelayMs: 0,
+  });
+
+  await coordinator.connect();
+  rooms[0].emit(RoomEvent.Disconnected, DisconnectReason.DUPLICATE_IDENTITY);
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(isBroadcasting, false);
+  assert.equal(publishedTrack, null);
+  assert.equal(duplicateBannerCount, 1);
+  assert.equal(tokenFetches, 1);
+  assert.equal(rooms.length, 1);
+  assert.equal(coordinator.isReconnecting(), false);
+  assert.equal(coordinator.getActiveRoom(), null);
+
+  await coordinator.dispose();
+});
+
+test("invalidate cancels pending backoff timers and prevents older reconnect from replacing a newer room", async () => {
+  // 1. Newer invalidate() clears pending backoff timer immediately without launching attempt 2
+  let timerAttempts = 0;
+  let retryExhaustedCount = 0;
+  const reconnector = createControlledLiveKitReconnector({
+    fetchToken: async () => {
+      timerAttempts += 1;
+      throw new Error("Transient fetch failure");
+    },
+    connectWithToken: async () => {},
+    shouldContinue: () => true,
+    onRetryExhausted: () => {
+      retryExhaustedCount += 1;
+    },
+    maxAttempts: 3,
+    baseDelayMs: 5000,
+  });
+
+  const pendingReconnect = reconnector.trigger();
+  await new Promise((r) => setTimeout(r, 15));
+  // Invalidate while sleeping on the 5s backoff timer
+  reconnector.invalidate();
+  const res = await pendingReconnect;
+  assert.equal(res, false);
+  assert.equal(timerAttempts, 1);
+  assert.equal(retryExhaustedCount, 0);
+
+  // 2. Concurrent disconnect + role-change connect ensures stale in-flight reconnect never overwrites or disconnects newer Room
+  const rooms: FakeRoom[] = [];
+  let releaseOldFetch!: (t: StreamingTokenResponse) => void;
+  const stalledFetch = new Promise<StreamingTokenResponse>((resolve) => {
+    releaseOldFetch = resolve;
+  });
+  let fetchSeq = 0;
+  const states: RealtimeConnectionState[] = [];
+  const subscribedSids: string[] = [];
+
+  const coordinator = createLiveKitSessionCoordinator({
+    fetchToken: () => {
+      fetchSeq += 1;
+      const callIdx = fetchSeq;
+      if (callIdx === 2) {
+        // Stalled reconnect token fetch from disconnect at epoch 1
+        return stalledFetch;
+      }
+      return Promise.resolve({ ...sampleToken, token: `tok-${callIdx}` });
+    },
+    roomFactory: () => {
+      const r = new FakeRoom();
+      rooms.push(r);
+      return r as unknown as Room;
+    },
+    callbacks: {
+      onRemoteAudioSubscribed: (_t, _s, sid) => subscribedSids.push(sid),
+      onRemoteAudioUnsubscribed: () => {},
+      onConnectionStateChanged: (s) => states.push(s),
+    },
+    maxReconnectAttempts: 3,
+    baseReconnectDelayMs: 0,
+  });
+
+  // Initial connect (epoch 1 -> rooms[0])
+  await coordinator.connect();
+  assert.equal(coordinator.getActiveRoom(), rooms[0] as unknown as Room);
+
+  // Recoverable disconnect starts stale reconnect (fetch #2 hangs)
+  rooms[0].emit(RoomEvent.Disconnected, DisconnectReason.SIGNAL_CLOSE);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(fetchSeq, 2);
+
+  // Concurrent role-change triggers a newer connect() (epoch 2 -> fetch #3 -> rooms[1])
+  await coordinator.connect();
+  assert.equal(coordinator.getActiveRoom(), rooms[1] as unknown as Room);
+  assert.equal(rooms[1].disconnectCalls, 0);
+
+  // Now release the stalled fetch #2 from epoch 1
+  releaseOldFetch({ ...sampleToken, token: "stale-tok-2" });
+  await new Promise((r) => setTimeout(r, 20));
+
+  // Newer room stays intact, never replaced or disconnected, and no extra Room was created
+  assert.equal(rooms.length, 2);
+  assert.equal(coordinator.getActiveRoom(), rooms[1] as unknown as Room);
+  assert.equal(rooms[1].disconnectCalls, 0);
+
+  // Listener playback remains functional on the winning Room
+  const remoteTrack = Object.create(RemoteAudioTrack.prototype) as RemoteAudioTrack;
+  Object.defineProperty(remoteTrack, "kind", { value: Track.Kind.Audio });
+  Object.defineProperty(remoteTrack, "sid", { value: "sid-live" });
+  Object.defineProperty(remoteTrack, "mediaStreamTrack", { value: createFakeTrack("audio", "Host Audio") });
+  rooms[1].emit(RoomEvent.TrackSubscribed, remoteTrack, { trackSid: "sid-live", isMuted: false });
+  assert.deepEqual(subscribedSids, ["sid-live"]);
+
+  await coordinator.dispose();
+  assert.equal(rooms[1].disconnectCalls, 1);
+  assert.ok(states.includes("connected"));
+});
+
+test("outdated in-flight Room.connect self-disconnects cleanly when superseded mid-connect", async () => {
+  const rooms: FakeRoom[] = [];
+  let releaseOldConnect!: () => void;
+  const gatedConnect = new Promise<void>((resolve) => {
+    releaseOldConnect = resolve;
+  });
+  let tokenNum = 0;
+
+  const coordinator = createLiveKitSessionCoordinator({
+    fetchToken: async () => {
+      tokenNum += 1;
+      return { ...sampleToken, token: `tok-${tokenNum}` };
+    },
+    roomFactory: () => {
+      const r = new FakeRoom();
+      if (rooms.length === 0) {
+        r.connectGate = gatedConnect;
+      }
+      rooms.push(r);
+      return r as unknown as Room;
+    },
+    callbacks: {
+      onRemoteAudioSubscribed: () => {},
+      onRemoteAudioUnsubscribed: () => {},
+    },
+  });
+
+  // Start slow first connect (epoch 1 -> rooms[0], gated in room.connect)
+  const firstConnectPromise = coordinator.connect();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(rooms.length, 1);
+
+  // Newer connect supersedes while rooms[0].connect() is still pending (epoch 2 -> rooms[1])
+  await coordinator.connect();
+  assert.equal(rooms.length, 2);
+  assert.equal(coordinator.getActiveRoom(), rooms[1] as unknown as Room);
+
+  // Now slow rooms[0].connect() finally resolves
+  releaseOldConnect();
+  const firstResult = await firstConnectPromise;
+
+  assert.equal(firstResult, false);
+  assert.equal(rooms[0].disconnectCalls, 1); // Self-disconnected cleanly
+  assert.equal(rooms[1].disconnectCalls, 0); // Newer room untouched
+  assert.equal(coordinator.getActiveRoom(), rooms[1] as unknown as Room);
+
+  await coordinator.dispose();
 });

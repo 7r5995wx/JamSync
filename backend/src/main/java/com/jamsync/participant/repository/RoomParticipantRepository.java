@@ -32,6 +32,8 @@ public interface RoomParticipantRepository extends JpaRepository<RoomParticipant
 
     Optional<RoomParticipant> findByIdAndRoomIdAndLeftAtIsNull(UUID id, UUID roomId);
 
+    Optional<RoomParticipant> findByIdAndRoomId(UUID id, UUID roomId);
+
     Optional<RoomParticipant> findByRoomIdAndRoleAndLeftAtIsNull(UUID roomId, ParticipantRole role);
 
     boolean existsByRoomIdAndUserIdAndConnectionStatus(UUID roomId, UUID userId, ConnectionStatus connectionStatus);

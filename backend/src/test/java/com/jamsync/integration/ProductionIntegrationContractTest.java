@@ -1,6 +1,7 @@
 package com.jamsync.integration;
 
 import com.jamsync.auth.security.JwtTokenProvider;
+import com.jamsync.common.exception.ForbiddenException;
 import com.jamsync.config.LiveKitConfig;
 import com.jamsync.config.ProductionSecurityValidator;
 import com.jamsync.infrastructure.redis.PresenceStoreHealthIndicator;
@@ -18,6 +19,7 @@ import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.Status;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.ApplicationContext;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -59,6 +61,9 @@ class ProductionIntegrationContractTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private ApplicationContext applicationContext;
 
     @Test
     void productionYamlResolvesRailwayPostgresRedisAndSingleLiveKitUrlCleanly() {
@@ -229,6 +234,98 @@ class ProductionIntegrationContractTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.canPublish").value(true))
                 .andExpect(jsonPath("$.data.canSubscribe").value(true));
+    }
+
+    @Test
+    void productionYamlDefaultsEnforceTlsForExternalNeonPostgresAndUpstashRedisAndStayInactiveInTestProfile() {
+        // Test/local profile must remain compatible and not activate ProductionSecurityValidator
+        assertTrue(applicationContext.getBeansOfType(ProductionSecurityValidator.class).isEmpty());
+
+        YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
+        yaml.setResources(new ClassPathResource("application-prod.yml"));
+        Properties prodProps = yaml.getObject();
+        assertNotNull(prodProps);
+
+        // Without PGSSLMODE or SPRING_DATA_REDIS_SSL set, defaults must strictly require TLS
+        MockEnvironment defaultExternalEnv = new MockEnvironment()
+                .withProperty("PGHOST", "ep-bright-moon.us-east-2.aws.neon.tech")
+                .withProperty("PGDATABASE", "neondb")
+                .withProperty("PGUSER", "neondb_owner")
+                .withProperty("PGPASSWORD", "pg-secret")
+                .withProperty("REDISHOST", "mature-seal.upstash.io")
+                .withProperty("REDISPORT", "6379")
+                .withProperty("REDISPASSWORD", "upstash-secret")
+                .withProperty("JWT_SECRET", "prod-jwt-signing-secret-key-at-least-32-bytes")
+                .withProperty("CORS_ALLOWED_ORIGINS", "https://jam-sync-sigma.vercel.app")
+                .withProperty("FRONTEND_BASE_URL", "https://jam-sync-sigma.vercel.app")
+                .withProperty("LIVEKIT_URL", "wss://jamsync-prod.livekit.cloud")
+                .withProperty("LIVEKIT_API_KEY", "APIprodKey123")
+                .withProperty("LIVEKIT_API_SECRET", "prod-livekit-secret-key-at-least-32-chars");
+
+        String resolvedJdbcUrl = defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("spring.datasource.url"));
+        assertTrue(resolvedJdbcUrl.endsWith("?sslmode=require"));
+        boolean resolvedRedisSsl = Boolean.parseBoolean(
+                defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("spring.data.redis.ssl.enabled")));
+        assertTrue(resolvedRedisSsl);
+
+        LiveKitConfig.LiveKitProperties lkProps = new LiveKitConfig.LiveKitProperties(
+                defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("jamsync.livekit.url")),
+                defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("jamsync.livekit.public-url")),
+                defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("jamsync.livekit.api-key")),
+                defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("jamsync.livekit.api-secret")),
+                14400L
+        );
+
+        ProductionSecurityValidator validDefaultExternal = new ProductionSecurityValidator(
+                defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("jamsync.jwt.secret")),
+                lkProps,
+                null,
+                resolvedJdbcUrl,
+                null,
+                null,
+                null,
+                defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("spring.data.redis.host")),
+                Integer.parseInt(defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("spring.data.redis.port"))),
+                defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("spring.data.redis.password")),
+                resolvedRedisSsl,
+                List.of(defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("jamsync.cors.allowed-origins"))),
+                defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("jamsync.room.frontend-base-url"))
+        );
+        assertDoesNotThrow(validDefaultExternal::validateConfiguration);
+
+        // SPRING_DATASOURCE_URL override without sslmode takes precedence and must fail validator
+        defaultExternalEnv.setProperty("SPRING_DATASOURCE_URL", "jdbc:postgresql://ep-bright-moon.us-east-2.aws.neon.tech:5432/neondb");
+        String overriddenJdbcUrl = defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("spring.datasource.url"));
+        assertEquals("jdbc:postgresql://ep-bright-moon.us-east-2.aws.neon.tech:5432/neondb", overriddenJdbcUrl);
+
+        ProductionSecurityValidator insecureOverride = new ProductionSecurityValidator(
+                defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("jamsync.jwt.secret")),
+                lkProps,
+                null,
+                overriddenJdbcUrl,
+                null,
+                null,
+                null,
+                defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("spring.data.redis.host")),
+                Integer.parseInt(defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("spring.data.redis.port"))),
+                defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("spring.data.redis.password")),
+                resolvedRedisSsl,
+                List.of(defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("jamsync.cors.allowed-origins"))),
+                defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("jamsync.room.frontend-base-url"))
+        );
+        assertThrows(IllegalStateException.class, insecureOverride::validateConfiguration);
+
+        // Short default LiveKit token TTL (300s) and LIVEKIT_TOKEN_TTL_SECONDS override compatibility
+        YamlPropertiesFactoryBean baseYaml = new YamlPropertiesFactoryBean();
+        baseYaml.setResources(new ClassPathResource("application.yml"));
+        Properties baseProps = baseYaml.getObject();
+        assertNotNull(baseProps);
+        assertEquals("300", defaultExternalEnv.resolvePlaceholders(baseProps.getProperty("jamsync.livekit.token-ttl-seconds")));
+        assertEquals("300", defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("jamsync.livekit.token-ttl-seconds")));
+
+        defaultExternalEnv.setProperty("LIVEKIT_TOKEN_TTL_SECONDS", "600");
+        assertEquals("600", defaultExternalEnv.resolvePlaceholders(baseProps.getProperty("jamsync.livekit.token-ttl-seconds")));
+        assertEquals("600", defaultExternalEnv.resolvePlaceholders(prodProps.getProperty("jamsync.livekit.token-ttl-seconds")));
     }
 
     private String registerUser(String username, UserRole role) throws Exception {

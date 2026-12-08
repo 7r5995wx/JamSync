@@ -20,6 +20,11 @@ import com.jamsync.room.entity.RoomVisibility;
 import com.jamsync.room.repository.ListeningRoomRepository;
 import com.jamsync.room.repository.RoomInvitationRepository;
 import com.jamsync.room.service.RoomService;
+import com.jamsync.streaming.livekit.LiveKitModerationOutboxEntry;
+import com.jamsync.streaming.livekit.LiveKitModerationOutboxRepository;
+import com.jamsync.streaming.livekit.LiveKitModerationOutboxStore;
+import com.jamsync.streaming.livekit.LiveKitModerationOutboxWorker;
+import com.jamsync.streaming.livekit.LiveKitRoomModerationService;
 import com.jamsync.user.entity.User;
 import com.jamsync.user.entity.UserRole;
 import com.jamsync.user.repository.UserRepository;
@@ -96,6 +101,10 @@ class PostgresTestcontainersIT {
     private RoomService roomService;
     @Autowired
     private ParticipantService participantService;
+    @Autowired
+    private LiveKitModerationOutboxRepository outboxRepository;
+    @Autowired
+    private LiveKitModerationOutboxStore outboxStore;
 
     @Test
     void flywayHistoryAndPartialUniqueConstraintsShouldHoldInPostgres() {
@@ -222,7 +231,7 @@ class PostgresTestcontainersIT {
         assertDoesNotThrow(flyway::validate);
         assertEquals(0, flyway.migrate().migrationsExecuted);
 
-        // 2. Simulate clean V1 install followed by upgrade to V2 on an isolated schema
+        // 2. Simulate clean V1 install followed by upgrade to latest (V2 + V3) on an isolated schema
         jdbcTemplate.execute("CREATE SCHEMA IF NOT EXISTS flyway_upgrade_check");
         try {
             Flyway v1Only = Flyway.configure()
@@ -239,7 +248,7 @@ class PostgresTestcontainersIT {
                     .locations("classpath:db/migration")
                     .validateOnMigrate(true)
                     .load();
-            assertEquals(1, upgradeToLatest.migrate().migrationsExecuted);
+            assertEquals(2, upgradeToLatest.migrate().migrationsExecuted);
             assertDoesNotThrow(upgradeToLatest::validate);
             assertEquals(0, upgradeToLatest.migrate().migrationsExecuted);
         } finally {
@@ -313,5 +322,81 @@ class PostgresTestcontainersIT {
             POSTGRES.getDockerClient().unpauseContainerCmd(POSTGRES.getContainerId()).exec();
         }
         assertTrue(roomRepository.findByRoomCodeIgnoreCase(roomCode).isPresent());
+    }
+
+    @Test
+    void postgresFlywayOutboxAndConcurrentWorkersRespectSkipLockedWithoutDuplicates() throws Exception {
+        Integer outboxMigrationCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '3' AND success = TRUE",
+                Integer.class
+        );
+        assertEquals(1, outboxMigrationCount);
+
+        outboxRepository.deleteAll();
+        int totalTasks = 8;
+        for (int i = 0; i < totalTasks; i++) {
+            outboxStore.enqueue(
+                    LiveKitModerationOutboxEntry.LiveKitOutboxOperationType.REMOVE_PARTICIPANT,
+                    "JAM-SKIP0" + i,
+                    "identity-" + i
+            );
+        }
+
+        java.util.Set<String> executedKeys = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+        AtomicInteger executionCount = new AtomicInteger(0);
+        LiveKitRoomModerationService recordingModeration = new LiveKitRoomModerationService() {
+            @Override
+            public LiveKitSyncResult removeParticipant(String roomCode, String participantIdentity) {
+                assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+                executionCount.incrementAndGet();
+                executedKeys.add(roomCode + ":" + participantIdentity);
+                try {
+                    Thread.sleep(25);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+                return LiveKitSyncResult.applied(1);
+            }
+
+            @Override
+            public LiveKitSyncResult demoteParticipantToListener(String roomCode, String participantIdentity) {
+                return LiveKitSyncResult.applied(1);
+            }
+
+            @Override
+            public LiveKitSyncResult deleteRoom(String roomCode) {
+                return LiveKitSyncResult.applied(1);
+            }
+        };
+
+        LiveKitModerationOutboxWorker worker1 =
+                new LiveKitModerationOutboxWorker(outboxStore, recordingModeration, "pg-worker-1", 2, false);
+        LiveKitModerationOutboxWorker worker2 =
+                new LiveKitModerationOutboxWorker(outboxStore, recordingModeration, "pg-worker-2", 2, false);
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        Future<Integer> f1 = pool.submit(() -> {
+            ready.countDown();
+            start.await(5, TimeUnit.SECONDS);
+            return worker1.processDueEntries();
+        });
+        Future<Integer> f2 = pool.submit(() -> {
+            ready.countDown();
+            start.await(5, TimeUnit.SECONDS);
+            return worker2.processDueEntries();
+        });
+
+        assertTrue(ready.await(5, TimeUnit.SECONDS));
+        start.countDown();
+        int processed1 = f1.get(15, TimeUnit.SECONDS);
+        int processed2 = f2.get(15, TimeUnit.SECONDS);
+        pool.shutdownNow();
+
+        // FOR UPDATE SKIP LOCKED guarantees zero duplicate execution across concurrent Postgres workers
+        assertEquals(totalTasks, processed1 + processed2);
+        assertEquals(totalTasks, executionCount.get());
+        assertEquals(totalTasks, executedKeys.size());
     }
 }
