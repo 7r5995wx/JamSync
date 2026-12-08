@@ -94,7 +94,7 @@ Active in `@Profile("prod")`, `ProductionSecurityValidator` halts application st
 ## 6. Known Security Limitations & Accepted Risks
 
 1. **Browser Token Storage & CSP `'unsafe-inline'`**:
-   - The Next.js frontend currently stores the bearer JWT in browser `localStorage` (`jamsync_access_token` in `frontend/src/lib/api.ts`), and `securityHeaders.ts` sets `script-src 'self' 'unsafe-inline'` in production for Next.js runtime compatibility. An XSS vulnerability would expose the stored token; moving to `HttpOnly` cookies and nonce-based CSP would strengthen client isolation in future milestones.
+   - The Next.js frontend currently stores the bearer JWT in browser `localStorage` (`jamsync_access_token` in `frontend/src/lib/api.ts`), and `securityHeaders.ts` sets `script-src 'self' 'unsafe-inline'` in production for Next.js runtime compatibility. An XSS vulnerability would expose the stored token; moving to `HttpOnly` cookies and nonce-based CSP would strengthen client isolation in a future release.
 2. **In-Memory Rate Limiting & Single-Instance Broker**:
    - `RateLimitingFilter` counters are per-JVM memory; scaling beyond `1` Render instance requires Redis-backed rate limiting.
 3. **Unredeemed LiveKit Tokens & 60-Second Cutoff Behavior**:

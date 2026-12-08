@@ -15,7 +15,7 @@ This guide documents JamSync's live multi-cloud deployment architecture, environ
 | **Audio Transport SFU** | **LiveKit Cloud** | WebRTC `wss://` + Twirp HTTPS moderation API | Managed LiveKit Cloud project (`wss://<project>.livekit.cloud`) |
 
 > [!NOTE]
-> **Repository Artifact Note**: `backend/railway.toml`, the `PGDATABASE:railway` fallback inside `backend/src/main/resources/application-prod.yml`, and older `docs/RAILWAY_*.md` guides reflect an earlier Railway hosting blueprint. Production currently runs on **Render + Neon + Upstash + Vercel + LiveKit Cloud**. Keep single-instance scaling (`1` backend instance) active on Render because `WebSocketConfig` uses an in-memory STOMP broker and `RateLimitingFilter` is instance-local.
+> **Repository Artifact Note**: `backend/railway.toml` and the `PGDATABASE:railway` fallback inside `backend/src/main/resources/application-prod.yml` remain from an earlier Railway deployment target. Production currently runs on **Render + Neon + Upstash + Vercel + LiveKit Cloud**. Keep single-instance scaling (`1` backend instance) active on Render because `WebSocketConfig` uses an in-memory STOMP broker and `RateLimitingFilter` is instance-local.
 
 ---
 
