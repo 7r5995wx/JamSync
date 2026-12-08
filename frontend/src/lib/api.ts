@@ -14,6 +14,8 @@ import type {
   StreamingTokenResponse,
 } from "@/types/jamsync";
 
+import type { FieldErrors } from "./validation";
+
 export function resolveApiBaseUrl(
   rawApiUrl: string | undefined = process.env.NEXT_PUBLIC_API_URL,
   pageProtocol?: string
@@ -46,13 +48,61 @@ export class ApiClientError extends Error {
   status: number;
   errorCode: string;
   correlationId?: string;
+  fieldErrors?: FieldErrors;
 
-  constructor(status: number, errorCode: string, message: string, correlationId?: string) {
+  constructor(
+    status: number,
+    errorCode: string,
+    message: string,
+    correlationId?: string,
+    fieldErrors?: FieldErrors
+  ) {
     super(message);
     this.status = status;
     this.errorCode = errorCode;
     this.correlationId = correlationId;
+    this.fieldErrors = fieldErrors;
   }
+}
+
+function sanitizeFieldErrors(raw: unknown): FieldErrors | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const clean: FieldErrors = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === "string" && value.trim()) {
+      clean[key] = value.trim();
+    }
+  }
+  return Object.keys(clean).length > 0 ? clean : undefined;
+}
+
+export function parseApiErrorPayload(
+  status: number,
+  payload: unknown,
+  responseCorrelationId?: string,
+  fallbackCorrelationId?: string | null
+): ApiClientError {
+  const body = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : null;
+  const correlationId =
+    responseCorrelationId ||
+    (typeof body?.correlationId === "string" ? body.correlationId : undefined) ||
+    fallbackCorrelationId ||
+    undefined;
+  const errorCode = typeof body?.errorCode === "string" ? body.errorCode : "REQUEST_FAILED";
+  const fieldErrors = sanitizeFieldErrors(body?.fieldErrors);
+  const rawMessage = typeof body?.message === "string" ? body.message.trim() : "";
+
+  let message = rawMessage || `Request failed with status ${status}`;
+  if (
+    fieldErrors &&
+    (!rawMessage || rawMessage === "Request validation failed" || rawMessage === "Constraint validation failed")
+  ) {
+    message = Object.values(fieldErrors).join(" ");
+  }
+
+  return new ApiClientError(status, errorCode, message, correlationId, fieldErrors);
 }
 
 export function formatClientError(err: unknown, fallback: string): string {
@@ -151,19 +201,17 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (res.status === 401 && token && !path.startsWith("/api/v1/auth/login") && !path.startsWith("/api/v1/auth/register")) {
       clearAuthSession();
     }
-    const correlationId = responseCorrelationId || payload?.correlationId || clientCorrelationId || undefined;
-    const errorCode = payload?.errorCode || "REQUEST_FAILED";
-    const message = payload?.message || `Request failed with status ${res.status}`;
+    const apiErr = parseApiErrorPayload(res.status, payload, responseCorrelationId, clientCorrelationId);
     if (res.status >= 500) {
       console.error("[JamSync API] Server error", {
         method: init.method || "GET",
         path,
         status: res.status,
-        errorCode,
-        correlationId,
+        errorCode: apiErr.errorCode,
+        correlationId: apiErr.correlationId,
       });
     }
-    throw new ApiClientError(res.status, errorCode, message, correlationId);
+    throw apiErr;
   }
   return (payload as ApiEnvelope<T>).data;
 }

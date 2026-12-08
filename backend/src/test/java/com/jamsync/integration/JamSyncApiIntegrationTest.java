@@ -267,6 +267,52 @@ class JamSyncApiIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void registrationValidationRejectsSpacesAndReturnsFieldErrorsAndAcceptsAllowedCharacters() throws Exception {
+        // Username containing whitespace -> 400 VALIDATION_ERROR with fieldErrors.username
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "Bb N",
+                                  "email": "bbn@example.com",
+                                  "password": "Password123!"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors.username").value(
+                        "Username may only contain letters, numbers, underscores, dots, and hyphens"));
+
+        // Invalid email and short password -> field-level errors
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "dj_valid_name",
+                                  "email": "invalid-email",
+                                  "password": "short"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors.email").value("Email must be valid"))
+                .andExpect(jsonPath("$.fieldErrors.password").value("Password must be between 8 and 100 characters"));
+
+        // Valid username using letters, numbers, underscores, dots, and hyphens -> 201 CREATED
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "dj_mid.1-a",
+                                  "email": "dj_mid.1-a@example.com",
+                                  "password": "Password123!"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty());
+    }
+
     private String registerAndExtractToken(String username, String email, String password) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
