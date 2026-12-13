@@ -23,7 +23,7 @@ Hosts do not upload audio files, paste stream URLs, or maintain server-hosted pl
 
 ## Core Features
 
-- **Browser-Tab Audio Capture**: Captures stereo audio (`channelCount: 2`, `48 kHz`) via `navigator.mediaDevices.getDisplayMedia()` and stops the video track immediately before publishing to LiveKit. Never falls back to a microphone.
+- **Browser-Tab Audio Capture**: Captures stereo audio (`channelCount: 2`, `48 kHz`) via `navigator.mediaDevices.getDisplayMedia()` with speech DSP disabled (`echoCancellation: false`, `noiseSuppression: false`, `autoGainControl: false`), stops the video track immediately, and encodes stereo Opus at a `128,000 bps` target (`AudioPresets.musicHighQualityStereo`) with `red: false` and `dtx: false`. Never falls back to a microphone.
 - **Public & Private Rooms**: Create public directory rooms or private invite-only rooms with configurable capacity limits and explicit lifecycle states (`CREATED -> ACTIVE -> ENDED`, or `CREATED -> ENDED`).
 - **Role-Based Controls**: Room roles for `HOST`, `CO_HOST`, and `LISTENER` (plus `ADMIN` for private Actuator endpoints). Only `HOST` and `CO_HOST` receive LiveKit publish grants.
 - **Host Moderation**: Start or end sessions, lock room entry, promote or demote co-hosts, transfer host ownership, kick participants, and generate expiring invitation links.
@@ -157,6 +157,52 @@ Never commit `.env` files with real credentials or place server secrets inside `
 
 ---
 
+## JamSync 2.0 Audio Encoding & Latency Improvements
+
+### Audio Encoding Configuration
+
+- **Opus Stereo at 128 kbps**: Host publishing uses `AudioPresets.musicHighQualityStereo` (`128,000 bps` target maximum bitrate) and aligns `GET /api/v1/streaming/capabilities` (`recommendedBitrateKbps: 128`) and the Host Broadcast Console banner (`Opus Stereo (48kHz) · 128 kbps`) to the actual encoder configuration.
+- **Stereo Preservation & Fallback**: Requests stereo capture (`channelCount: 2`, `sampleRate: 48000`) with echo cancellation, noise suppression, auto-gain control, and DTX disabled (`dtx: false`). `resolveAudioPublishOptions()` preserves `forceStereo: true` where supported (or when channel count is unreported) and adapts gracefully to `forceStereo: false` if a captured source reports `channelCount === 1`, with an `OverconstrainedError` fallback during capture.
+- **Opus RED Disabled (`red: false`)**: Explicitly enabling RFC 2198 Opus RED alongside `forceStereo: true` and `128,000 bps` caused Chrome and LiveKit Server to negotiate redundant payload type `63` ahead of primary Opus (`111`), roughly doubling transmitted wire bitrate to `258.57 kbps`. Disabling RED (`red: false`, matching LiveKit's stereo default) eliminates duplicate RTP frame overhead and brings measured outgoing bitrate cleanly to `128.30–128.98 kbps` (`~50%` bandwidth reduction).
+
+### End-to-End Latency Optimizations
+
+- **Receiver Jitter-Buffer Target (`25 ms`)**: Subscribed `RemoteAudioTrack` receivers configure `RTCRtpReceiver.jitterBufferTarget = 25` ms where supported (`configureLowLatencyAudioReceiver()`), guiding Chromium's adaptive NetEq buffer toward a low-latency music floor while retaining adaptive expansion and `useinbandfec=1` loss resilience.
+- **Audio-Only Room Setup**: Disabled unused video `adaptiveStream: false` in `createDefaultLiveKitRoom()`.
+- **Immediate STOMP Broadcast Sync**: Updated `/rooms/[roomCode]` to apply `BROADCAST_STARTED` and `BROADCAST_STOPPED` STOMP payloads (and host `updateBroadcastState()` session responses) directly into room state rather than waiting on a sequential `refreshRoom()` REST round-trip before flipping the listener UI.
+- **Persistent Visualizer `AudioContext`**: `AudioVisualizer` now initializes a single `AudioContext({ latencyHint: "interactive" })` per `mediaStream` lifecycle instead of tearing down and recreating it on `active` state toggles.
+
+### Measured Local Results (Milestone 2)
+
+Measured locally using `livekit-server` v1.14.0 (`127.0.0.1`), Spring Boot (`dev`), Next.js (`next start`), and Google Chrome sharing synthetic `1000 Hz` / `1500 Hz` stereo bursts every `2.2 s` across one host and two concurrent listeners on loopback (`0–3 ms` ICE pair RTT, no speaker/Bluetooth downstream sink):
+
+| Metric | Before | After |
+|---|---:|---:|
+| Host capture → Listener L1 median | 70 ms | 58 ms |
+| Host capture → Listener L1 p95 | 70 ms | 59 ms |
+| Host capture → Listener L2 median | 70 ms | 70 ms |
+| Host capture → Listener L2 p95 | 81 ms | 75 ms |
+| Source tab → Listener L1 | 141 ms | 133 ms |
+| Source tab → Listener L2 | 143 ms | 145 ms |
+
+Observed latency varies by listener and measurement run (for example, Listener L2 median remained `70 ms` and Source tab → Listener L2 measured `145 ms` vs `143 ms` while L2 p95 tightened from `81 ms` to `75 ms`). On the optimized run, WebRTC `inbound-rtp` and `media-playout` reported `avgJitterBufferTargetDelayMs = 25.00 ms`, `avgPlayoutDelayMs = 42.06 ms`, `0` lost packets, and `0` concealed samples across both listeners at `128.36–128.37 kbps`.
+
+> [!NOTE]
+> These measurements reflect **local loopback LiveKit SFU** behavior in Google Chrome only. Production LiveKit Cloud WAN RTT, network jitter, TURN relays, OS audio loopback, and external Bluetooth A2DP sinks add downstream latency outside local loopback measurements; production LiveKit Cloud latency was not measured here, and the previously reported 1–2 second real-world production delay is not claimed to have been eliminated.
+
+---
+
+## Testing & Verification Summary
+
+Latest local verification runs completed on JamSync 2.0:
+
+- **Frontend unit tests (`cd frontend && npm test`)**: `35/35` passed
+- **Frontend TypeScript check (`cd frontend && npx tsc --noEmit`)**: passed
+- **Frontend production build (`cd frontend && npm run build`)**: passed
+- **Audio E2E suite (`cd frontend && npm run test:e2e`, against local `livekit-server` v1.14.0, Spring Boot `dev`, and `next start`)**: `18/18` passed
+- **Backend Maven unit/integration suite (`cd backend && ./mvnw -B test`)**: `90/90` passed
+- **Backend full Testcontainers verification (`cd backend && ./mvnw -B verify`)**: not run (Docker was unavailable in the local test environment)
+
 ## Testing Commands
 
 ```bash
@@ -173,7 +219,7 @@ cd frontend && npm test
 cd frontend && npx tsc --noEmit && npm run build
 ```
 
-With Docker Compose running (`docker compose up -d --build`), run the local two-browser WebRTC audio E2E suite:
+With Docker Compose running (`docker compose up -d --build`), run the local Chrome WebRTC audio E2E suite:
 
 ```bash
 cd frontend && npm run test:e2e
@@ -194,7 +240,9 @@ cd frontend && npm run test:e2e
 
 ## Known Limitations
 
-- **Browser Tab-Audio Compatibility**: `getDisplayMedia()` browser-tab audio capture is supported on Desktop Chrome and Desktop Edge. Safari and Firefox restrict tab/screen audio capture, and macOS browsers restrict arbitrary full-system desktop audio capture via WebRTC.
+- **Browser Tab-Audio Compatibility & Test Coverage**: `getDisplayMedia()` browser-tab audio capture is supported on Desktop Chrome and Desktop Edge. Google Chrome was used for live browser verification; Safari, Firefox, and Edge were not fully verified live (`safaridriver` requires enabling Remote Automation, and Edge and Firefox were not installed on the local verification host). Safari and Firefox also restrict tab/system audio capture under `getDisplayMedia()`.
+- **Cloud WAN & Production Latency Unverified**: Audio latency benchmarks were conducted only over local loopback (`livekit-server` v1.14.0). LiveKit Cloud WAN RTT, jittery public internet conditions, and TURN-relayed production latency were not measured live.
+- **Direct Local Wi-Fi Transport Not Yet Implemented**: Audio currently traverses the LiveKit WebRTC SFU even when host and listeners are on the same local network; local Wi-Fi streaming without internet is a planned future JamSync 2.0 milestone.
 - **Single-Instance Backend Scaling**: STOMP brokering (`enableSimpleBroker`), sequence tracking, and per-IP `RateLimitingFilter` counters run in JVM memory, limiting the backend to `1` Render instance until replaced with an external STOMP broker relay and Redis-backed rate limiting.
 - **Render Cold Starts & Sleeping Schedulers**: On Render's free tier, idle instances spin down, introducing cold-start latency on initial requests and pausing scheduled background jobs (`RoomCleanupScheduler`, `LiveKitModerationOutboxWorker`) until woken by traffic.
 - **LiveKit Cloud Moderation Verification Scope**: Server-side LiveKit Twirp moderation (`RemoveParticipant`, `UpdateParticipant`, `DeleteRoom`) and unredeemed-token `nbf` cutoff fallback behavior are verified in unit and Testcontainers tests using mocked HTTP responses, not independently verified against live LiveKit Cloud.

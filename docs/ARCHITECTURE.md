@@ -52,8 +52,8 @@ flowchart TB
 - **App Router Pages**: Home/directory (`/`), auth (`/login`, `/register`), invitation join (`/join/[code]`), and live listening room studio (`/rooms/[roomCode]`).
 - **Typed API Client (`frontend/src/lib/api.ts`)**: Attaches `Authorization: Bearer <token>` and `X-Correlation-Id` per request, resolves `NEXT_PUBLIC_API_URL` (rejecting insecure `http://` on HTTPS pages), and uses `fetch(..., { keepalive: true })` to send a best-effort broadcast stop signal if a host leaves mid-session.
 - **STOMP WebSocket Client (`frontend/src/lib/ws.ts`)**: Connects via SockJS (`NEXT_PUBLIC_WS_URL` or `${NEXT_PUBLIC_API_URL}/ws`), sends `Authorization: Bearer <token>` in the STOMP `CONNECT` header, subscribes to `/topic/rooms/{ROOM_CODE}`, and supports auto-reconnect (`3000ms` delay, `10000ms` heartbeats).
-- **LiveKit Client Manager (`frontend/src/lib/livekit.ts`)**: Manages `Room` instances using an epoch/sequence guard so stale disconnect callbacks, slow token fetches, or cancelled reconnects cannot mutate newer connections or leave stale `publishedTrack` / `isBroadcasting` UI state.
-- **Audio Capture (`frontend/src/components/room/AudioShareControl.tsx`)**: Invokes `getDisplayMedia()` with stereo audio settings (`echoCancellation: false`, `noiseSuppression: false`, `autoGainControl: false`, `channelCount: 2`, `sampleRate: 48000`), validates an audio track exists, stops the temporary video track immediately, and publishes the audio track to LiveKit.
+- **LiveKit Client Manager (`frontend/src/lib/livekit.ts`)**: Manages `Room` instances using an epoch/sequence guard (`createDefaultLiveKitRoom` with `adaptiveStream: false`), encodes stereo Opus at `128,000 bps` (`AudioPresets.musicHighQualityStereo`, `dtx: false`, `red: false`) via `resolveAudioPublishOptions()`, hints `RTCRtpReceiver.jitterBufferTarget = 25` ms on subscribed audio receivers (`configureLowLatencyAudioReceiver`), and exposes WebRTC telemetry helpers (`getPublishedAudioTelemetry`, `getSubscribedAudioTelemetry`).
+- **Audio Capture (`frontend/src/components/room/AudioShareControl.tsx`, `AudioVisualizer.tsx`, `rooms/[roomCode]/page.tsx`)**: Invokes `getDisplayMedia()` with raw stereo audio constraints (`echoCancellation: false`, `noiseSuppression: false`, `autoGainControl: false`, `channelCount: 2`, `sampleRate: 48000` plus `OverconstrainedError` fallback), stops the temporary video track immediately, aligns the UI target readout (`128 kbps`) to `JAMSYNC_AUDIO_TARGET_BITRATE_BPS`, keeps a single `AudioContext({ latencyHint: "interactive" })` per `mediaStream` in `AudioVisualizer`, and applies `BROADCAST_STARTED`/`BROADCAST_STOPPED` STOMP payloads immediately to room state.
 
 ### 2.2 Backend (`backend/src/main/java/com/jamsync/`)
 
@@ -167,6 +167,7 @@ sequenceDiagram
 ```
 
 - **Token Issuance (`LiveKitTokenService`)**: Signs short-lived HS256 LiveKit access tokens (`300s` default via `LIVEKIT_TOKEN_TTL_SECONDS`) scoped to exact room code (`video.room`), participant UUID identity (`sub`), and `canPublish` based on active PostgreSQL role (`HOST`/`CO_HOST`).
+- **Opus 128 kbps Stereo & Jitter-Buffer Tuning**: Publishing configures `AudioPresets.musicHighQualityStereo` (`128,000 bps`), `dtx: false`, `red: false` (eliminating RFC 2198 redundant-packet bandwidth doubling), and adaptive stereo (`forceStereo: false` when `channelCount === 1`). `GET /api/v1/streaming/capabilities` advertises `"Opus Stereo (48kHz)"` and `128` kbps (`StreamingServiceImpl`). Subscribers hint `RTCRtpReceiver.jitterBufferTarget = 25` ms where supported without disabling adaptive jitter buffering.
 - **ICE Servers (`/api/v1/streaming/ice-servers`)**: Supplies configured STUN (`jamsync.ice.stun-url`) and optional TURN credentials when configured (for local Docker Coturn; LiveKit Cloud manages production WebRTC relay natively).
 
 ---
@@ -211,3 +212,4 @@ JamSync solves this with a transactional PostgreSQL outbox (`V3__livekit_moderat
   - Deploying more than one Render backend replica requires switching to an external STOMP broker relay and Redis-backed rate limiting.
 - **Transient Room Event Delivery**: STOMP room events (`RoomEventPublisher.publish`) fire in `afterCommit()` and are delivered to currently connected subscribers; clients resynchronize full room/participant state via REST `GET` endpoints after reconnects.
 - **Auth Token Storage**: The frontend stores JWTs in browser `localStorage` (`jamsync_access_token`) for cross-origin Authorization header authentication rather than SameSite cookies.
+- **SFU WAN Transit**: All real-time audio currently transits LiveKit SFU (`Host -> SFU -> Listeners`); direct local Wi-Fi audio streaming without internet is planned for a future JamSync 2.0 milestone rather than implemented in v2.0 Milestones 1–2.

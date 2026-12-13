@@ -76,3 +76,26 @@ Wait ~60s after heavy `/auth/*` tests before running `cd frontend && npm run tes
 - **Single-instance in-memory STOMP broker & rate-limit counters**: `WebSocketConfig` uses Spring's single-node simple broker (`/topic`, `/queue`) and `RateLimitingFilter` uses an in-process `ConcurrentHashMap`; horizontal backend scaling beyond a single Render instance requires an external broker relay and Redis-backed rate limiting.
 - **HikariCP & Tomcat concurrency ceilings**: Default `DB_POOL_MAX_SIZE=10` and pessimistic room-row locks (`FOR UPDATE` in `joinRoom`) serialize concurrent joins targeting the same viral room; tune `DB_POOL_MAX_SIZE` cautiously within managed PostgreSQL connection limits.
 - **Audio SFU scale**: Audio fan-out capacity depends on **LiveKit Cloud** infrastructure rather than Spring Boot; local WebRTC testing proves 1-to-2 browser media flow and UI/track lifecycle correctness only.
+
+---
+
+## 5. JamSync 2.0 Audio Encoding & Latency Baseline (Local Chrome + LiveKit v1.14.0)
+
+Captured locally over loopback against `livekit-server` v1.14.0, Spring Boot (`dev` profile), Next.js (`next start`), and headless Google Chrome (`audio-e2e.mjs` plus synthetic pulse-burst harnesses; Safari, Firefox, Edge, and LiveKit Cloud WAN conditions were not measured live).
+
+### 128 kbps Stereo Opus Bandwidth Impact (`red: true` vs `red: false`)
+- **Previous (`red: true`, `AudioPresets.musicHighQualityStereo`, `forceStereo: true`, `dtx: false`)**: Measured host `outbound-rtp` bitrate reached `258.57 kbps` (`258,571 bps`, payload type `63` RFC 2198 redundancy ahead of Opus `111`).
+- **Updated (`red: false`)**: Measured host `outbound-rtp` bitrate dropped to `128.30–128.98 kbps` (`~50%` reduction) with `audio/opus` (`48000 Hz`, `channels: 2`, `stereo=1;useinbandfec=1`), `RTCRtpSender.encodings[0].maxBitrate = 128000`, verified L/R channel separation across two listeners, and `0` lost packets.
+
+### End-to-End Pulse Latency (`RTCRtpReceiver.jitterBufferTarget = 25 ms`, STOMP Sync, Persistent `AudioContext`)
+
+| Metric | Before | After |
+|---|---:|---:|
+| Host capture → Listener L1 median | 70 ms | 58 ms |
+| Host capture → Listener L1 p95 | 70 ms | 59 ms |
+| Host capture → Listener L2 median | 70 ms | 70 ms |
+| Host capture → Listener L2 p95 | 81 ms | 75 ms |
+| Source tab → Listener L1 | 141 ms | 133 ms |
+| Source tab → Listener L2 | 143 ms | 145 ms |
+
+Listener L1/L2 cumulative WebRTC deltas after optimization measured `avgJitterBufferTargetDelayMs = 25.00 ms`, `avgJitterBufferMinDelayMs = 20.00 ms`, `avgPlayoutDelayMs = 42.06 ms`, `packetsLost = 0`, `concealedSamples = 0`, and `rxKbps = 128.36–128.37 kbps`. Real-world production delay over LiveKit Cloud depends additionally on WAN RTT, jitter, TURN relays, OS capture loopback, and external speaker/Bluetooth output buffering.
