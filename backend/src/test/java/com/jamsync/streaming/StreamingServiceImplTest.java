@@ -273,4 +273,12 @@ class StreamingServiceImplTest {
         assertEquals(false, video.get("roomAdmin"));
         assertNull(video.get("canPublishSources"));
     }
+
+    @Test
+    void audioCaptureCapabilitiesAdvertiseOpusStereoAt128Kbps() {
+        var capabilities = streamingService.getAudioCaptureCapabilities();
+
+        assertEquals("Opus Stereo (48kHz)", capabilities.recommendedCodec());
+        assertEquals(128, capabilities.recommendedBitrateKbps());
+    }
 }

@@ -236,7 +236,7 @@ public class StreamingServiceImpl implements StreamingService {
         return new AudioCaptureCapabilitiesResponse(
                 DefaultAudioCaptureSources.sortDescriptors(audioCaptureSources),
                 "Opus Stereo (48kHz)",
-                256
+                128
         );
     }
 

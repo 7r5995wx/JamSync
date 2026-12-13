@@ -371,10 +371,42 @@ export default function RoomStudioPage() {
 
             if (evt.type === "BROADCAST_STARTED") {
               setHostStoppedSharing(false);
+              const sourceType =
+                typeof evt.payload.sourceType === "string"
+                  ? (evt.payload.sourceType as RoomDetailResponse["room"]["broadcastSourceType"])
+                  : "BROWSER_TAB_AUDIO";
+              const sourceLabel =
+                typeof evt.payload.sourceLabel === "string" ? evt.payload.sourceLabel : null;
+              setDetail((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      room: {
+                        ...prev.room,
+                        broadcasting: true,
+                        broadcastSourceType: sourceType,
+                        broadcastSourceLabel: sourceLabel,
+                      },
+                    }
+                  : prev
+              );
             }
 
             if (evt.type === "BROADCAST_STOPPED") {
               setHostStoppedSharing(true);
+              setDetail((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      room: {
+                        ...prev.room,
+                        broadcasting: false,
+                        broadcastSourceType: null,
+                        broadcastSourceLabel: null,
+                      },
+                    }
+                  : prev
+              );
             }
 
             if (evt.type === "ROOM_ENDED") {
@@ -480,8 +512,25 @@ export default function RoomStudioPage() {
       setLocalTrackMuted(false);
       setBroadcastStatus("broadcasting");
 
-      await jamSyncApi.updateBroadcastState(roomCode, true, "BROWSER_TAB_AUDIO", capture.sourceLabel);
-      await refreshRoom();
+      const session = await jamSyncApi.updateBroadcastState(
+        roomCode,
+        true,
+        "BROWSER_TAB_AUDIO",
+        capture.sourceLabel
+      );
+      setDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              room: {
+                ...prev.room,
+                broadcasting: session.broadcasting,
+                broadcastSourceType: session.sourceType ?? null,
+                broadcastSourceLabel: session.sourceLabel ?? null,
+              },
+            }
+          : prev
+      );
       shouldStopAfterStart = stopRequestedRef.current || capture.rawTrack.readyState === "ended";
     } catch (err) {
       capture?.stopDisplayStream();

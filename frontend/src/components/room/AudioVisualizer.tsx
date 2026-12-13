@@ -9,6 +9,8 @@ interface AudioVisualizerProps {
 
 export function AudioVisualizer({ mediaStream, active }: AudioVisualizerProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -24,12 +26,11 @@ export function AudioVisualizer({ mediaStream, active }: AudioVisualizerProps) {
 
     if (
       mediaStream &&
-      active &&
       mediaStream.getAudioTracks().length > 0 &&
       typeof AudioContext !== "undefined"
     ) {
       try {
-        audioCtx = new AudioContext();
+        audioCtx = new AudioContext({ latencyHint: "interactive" });
         if (audioCtx.state === "suspended") {
           void audioCtx.resume().catch(() => undefined);
         }
@@ -61,18 +62,22 @@ export function AudioVisualizer({ mediaStream, active }: AudioVisualizerProps) {
       const gap = 5;
       const barWidth = (width - gap * (barCount - 1)) / barCount;
 
-      if (analyser && dataArray) {
+      if (analyser && dataArray && activeRef.current) {
+        if (audioCtx?.state === "suspended") {
+          void audioCtx.resume().catch(() => undefined);
+        }
         analyser.getByteFrequencyData(dataArray);
       }
 
       phase += 0.05;
+      const isLive = activeRef.current;
 
       for (let i = 0; i < barCount; i++) {
         let normalized = 0.06;
-        if (analyser && dataArray) {
+        if (analyser && dataArray && isLive) {
           const bin = Math.min(dataArray.length - 1, Math.floor((i / barCount) * dataArray.length));
           normalized = Math.max(0.06, dataArray[bin] / 255);
-        } else if (active) {
+        } else if (isLive) {
           normalized = 0.14 + 0.12 * Math.abs(Math.sin(phase + i * 0.35));
         } else {
           normalized = 0.05 + 0.02 * Math.sin(phase * 0.4 + i * 0.4);
@@ -82,7 +87,7 @@ export function AudioVisualizer({ mediaStream, active }: AudioVisualizerProps) {
         const x = i * (barWidth + gap);
         const y = (height - barHeight) / 2;
 
-        if (!active) {
+        if (!isLive) {
           ctx.fillStyle = "rgba(166, 170, 154, 0.24)";
         } else if (normalized > 0.78) {
           ctx.fillStyle = "#C87552"; // Terracotta analog peak
@@ -108,7 +113,7 @@ export function AudioVisualizer({ mediaStream, active }: AudioVisualizerProps) {
         void audioCtx.close();
       }
     };
-  }, [mediaStream, active]);
+  }, [mediaStream]);
 
   return (
     <div className="min-w-0 overflow-hidden rounded-[3px] border border-[#F2EFE7]/12 bg-[#171916] px-4 py-3">

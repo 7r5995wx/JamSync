@@ -7,6 +7,9 @@ import {
   Room,
   RoomEvent,
   Track,
+  type AudioCaptureOptions,
+  type TrackPublishDefaults,
+  type TrackPublishOptions,
 } from "livekit-client";
 import type {
   AudioCaptureErrorCode,
@@ -42,6 +45,334 @@ export interface CaptureOptions {
   onTrackMuteChanged?: (muted: boolean) => void;
 }
 
+/** Target outgoing Opus stereo bitrate (128,000 bps = 128 kbps). */
+export const JAMSYNC_AUDIO_TARGET_BITRATE_BPS = AudioPresets.musicHighQualityStereo.maxBitrate;
+
+/**
+ * Low-latency WebRTC receiver jitter-buffer target (25 ms ≈ 1.25 Opus frames).
+ * Guides Chromium NetEq toward sub-30 ms baseline buffering while still allowing
+ * automatic adaptive expansion under real WAN jitter or packet bursts.
+ */
+export const JAMSYNC_AUDIO_JITTER_BUFFER_TARGET_MS = 25;
+
+/** Raw stereo capture defaults with speech-DSP disabled to preserve music fidelity. */
+export const JAMSYNC_AUDIO_CAPTURE_OPTIONS: AudioCaptureOptions = {
+  echoCancellation: false,
+  noiseSuppression: false,
+  autoGainControl: false,
+  channelCount: 2,
+  sampleRate: 48000,
+};
+
+const FALLBACK_AUDIO_CAPTURE_CONSTRAINTS: MediaTrackConstraints = {
+  echoCancellation: false,
+  noiseSuppression: false,
+  autoGainControl: false,
+};
+
+/**
+ * Canonical LiveKit audio publishing defaults for stereo music streaming at 128 kbps.
+ * RED is explicitly disabled for stereo Opus because RFC 2198 redundancy doubles
+ * uplink RTP payload (~258 kbps measured) and conflicts with LiveKit's stereo defaults.
+ */
+export const JAMSYNC_AUDIO_PUBLISH_DEFAULTS: Pick<
+  TrackPublishDefaults,
+  "audioPreset" | "forceStereo" | "dtx" | "red"
+> = {
+  audioPreset: AudioPresets.musicHighQualityStereo,
+  forceStereo: true,
+  dtx: false,
+  red: false,
+};
+
+/** Resolve per-track LiveKit publish options while honoring mono-only capture sources gracefully. */
+export function resolveAudioPublishOptions(localTrack?: LocalAudioTrack): TrackPublishOptions {
+  const trackSettings = localTrack?.mediaStreamTrack?.getSettings?.();
+  const forceStereo = trackSettings?.channelCount === 1 ? false : true;
+  return {
+    name: "jamsync-tab-audio",
+    source: Track.Source.ScreenShareAudio,
+    ...JAMSYNC_AUDIO_PUBLISH_DEFAULTS,
+    forceStereo,
+  };
+}
+
+/** Construct a JamSync-configured LiveKit Room for stereo 128 kbps Opus music streaming. */
+export function createDefaultLiveKitRoom(): Room {
+  return new Room({
+    adaptiveStream: false,
+    dynacast: false,
+    audioCaptureDefaults: JAMSYNC_AUDIO_CAPTURE_OPTIONS,
+    publishDefaults: JAMSYNC_AUDIO_PUBLISH_DEFAULTS,
+  });
+}
+
+type ReceiverWithJitterBufferTarget = RTCRtpReceiver & { jitterBufferTarget?: number | null };
+
+/**
+ * Hint a low-latency music jitter-buffer target on the WebRTC RTCRtpReceiver where supported.
+ * Browsers without `RTCRtpReceiver.jitterBufferTarget` (e.g., Safari/older engines) no-op safely.
+ */
+export function configureLowLatencyAudioReceiver(
+  remoteTrack: Pick<RemoteTrack, "receiver"> | null | undefined,
+  targetMs: number | null = JAMSYNC_AUDIO_JITTER_BUFFER_TARGET_MS
+): boolean {
+  const receiver = remoteTrack?.receiver as ReceiverWithJitterBufferTarget | undefined;
+  if (!receiver || !("jitterBufferTarget" in receiver)) {
+    return false;
+  }
+  try {
+    receiver.jitterBufferTarget = targetMs;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface SubscribedAudioTelemetry {
+  codecMimeType: string | null;
+  clockRate: number | null;
+  channels: number | null;
+  packetsReceived: number;
+  packetsLost: number;
+  bytesReceived: number;
+  jitterMs: number | null;
+  rttMs: number | null;
+  jitterBufferDelaySec: number;
+  jitterBufferTargetDelaySec: number;
+  jitterBufferEmittedCount: number;
+  totalPlayoutDelaySec: number;
+  totalPlayoutSamples: number;
+  concealedSamples: number;
+  concealmentEvents: number;
+  timestampMs: number;
+  avgJitterBufferDelayMs: number | null;
+  avgJitterBufferTargetDelayMs: number | null;
+  avgPlayoutDelayMs: number | null;
+  rxBitrateBps: number | null;
+}
+
+/**
+ * Inspect WebRTC inbound-rtp, media-playout, and candidate-pair stats for a subscribed
+ * RemoteAudioTrack, computing interval deltas for jitter-buffer and playout delays.
+ */
+export async function getSubscribedAudioTelemetry(
+  remoteTrack: Pick<RemoteTrack, "getRTCStatsReport"> | null | undefined,
+  previousSample?: Pick<
+    SubscribedAudioTelemetry,
+    | "bytesReceived"
+    | "jitterBufferDelaySec"
+    | "jitterBufferTargetDelaySec"
+    | "jitterBufferEmittedCount"
+    | "totalPlayoutDelaySec"
+    | "totalPlayoutSamples"
+    | "timestampMs"
+  >
+): Promise<SubscribedAudioTelemetry | null> {
+  if (!remoteTrack || typeof remoteTrack.getRTCStatsReport !== "function") {
+    return null;
+  }
+  const report = await remoteTrack.getRTCStatsReport();
+  if (!report) {
+    return null;
+  }
+
+  let inboundRtp: Record<string, unknown> | undefined;
+  let mediaPlayout: Record<string, unknown> | undefined;
+  let activePair: Record<string, unknown> | undefined;
+  const codecs = new Map<string, { mimeType?: string; clockRate?: number; channels?: number }>();
+
+  report.forEach((stat) => {
+    const entry = stat as unknown as Record<string, unknown>;
+    if (entry.type === "codec" && typeof entry.id === "string") {
+      codecs.set(entry.id, {
+        mimeType: typeof entry.mimeType === "string" ? entry.mimeType : undefined,
+        clockRate: typeof entry.clockRate === "number" ? entry.clockRate : undefined,
+        channels: typeof entry.channels === "number" ? entry.channels : undefined,
+      });
+    } else if (entry.type === "inbound-rtp" && (entry.kind === "audio" || entry.mediaType === "audio")) {
+      inboundRtp = entry;
+    } else if (entry.type === "media-playout" && (entry.kind === "audio" || entry.mediaType === "audio")) {
+      mediaPlayout = entry;
+    } else if (
+      entry.type === "candidate-pair" &&
+      (entry.nominated === true || entry.state === "succeeded")
+    ) {
+      activePair = entry;
+    }
+  });
+
+  if (!inboundRtp) {
+    return null;
+  }
+
+  const codec = typeof inboundRtp.codecId === "string" ? codecs.get(inboundRtp.codecId) : undefined;
+  const num = (obj: Record<string, unknown> | undefined, key: string): number =>
+    obj && typeof obj[key] === "number" ? (obj[key] as number) : 0;
+
+  const bytesReceived = num(inboundRtp, "bytesReceived");
+  const packetsReceived = num(inboundRtp, "packetsReceived");
+  const packetsLost = num(inboundRtp, "packetsLost");
+  const jitterBufferDelaySec = num(inboundRtp, "jitterBufferDelay");
+  const jitterBufferTargetDelaySec = num(inboundRtp, "jitterBufferTargetDelay");
+  const jitterBufferEmittedCount = num(inboundRtp, "jitterBufferEmittedCount");
+  const totalPlayoutDelaySec = num(mediaPlayout, "totalPlayoutDelay");
+  const totalPlayoutSamples = num(mediaPlayout, "totalSamplesCount");
+  const concealedSamples = num(inboundRtp, "concealedSamples");
+  const concealmentEvents = num(inboundRtp, "concealmentEvents");
+  const timestampMs = num(inboundRtp, "timestamp");
+
+  const dEmitted = previousSample
+    ? jitterBufferEmittedCount - previousSample.jitterBufferEmittedCount
+    : jitterBufferEmittedCount;
+  const dJbDelay = previousSample
+    ? jitterBufferDelaySec - previousSample.jitterBufferDelaySec
+    : jitterBufferDelaySec;
+  const dJbTarget = previousSample
+    ? jitterBufferTargetDelaySec - previousSample.jitterBufferTargetDelaySec
+    : jitterBufferTargetDelaySec;
+  const dPlayoutSamples = previousSample
+    ? totalPlayoutSamples - previousSample.totalPlayoutSamples
+    : totalPlayoutSamples;
+  const dPlayoutDelay = previousSample
+    ? totalPlayoutDelaySec - previousSample.totalPlayoutDelaySec
+    : totalPlayoutDelaySec;
+
+  let rxBitrateBps: number | null = null;
+  if (
+    previousSample &&
+    timestampMs > previousSample.timestampMs &&
+    bytesReceived >= previousSample.bytesReceived
+  ) {
+    rxBitrateBps = Math.round(
+      ((bytesReceived - previousSample.bytesReceived) * 8) / ((timestampMs - previousSample.timestampMs) / 1000)
+    );
+  }
+
+  return {
+    codecMimeType: codec?.mimeType ?? null,
+    clockRate: codec?.clockRate ?? null,
+    channels: codec?.channels ?? null,
+    packetsReceived,
+    packetsLost,
+    bytesReceived,
+    jitterMs:
+      typeof inboundRtp.jitter === "number" ? Number((inboundRtp.jitter * 1000).toFixed(2)) : null,
+    rttMs:
+      activePair && typeof activePair.currentRoundTripTime === "number"
+        ? Number((activePair.currentRoundTripTime * 1000).toFixed(2))
+        : null,
+    jitterBufferDelaySec,
+    jitterBufferTargetDelaySec,
+    jitterBufferEmittedCount,
+    totalPlayoutDelaySec,
+    totalPlayoutSamples,
+    concealedSamples,
+    concealmentEvents,
+    timestampMs,
+    avgJitterBufferDelayMs: dEmitted > 0 ? Number(((dJbDelay / dEmitted) * 1000).toFixed(2)) : null,
+    avgJitterBufferTargetDelayMs:
+      dEmitted > 0 ? Number(((dJbTarget / dEmitted) * 1000).toFixed(2)) : null,
+    avgPlayoutDelayMs:
+      dPlayoutSamples > 0 ? Number(((dPlayoutDelay / dPlayoutSamples) * 1000).toFixed(2)) : null,
+    rxBitrateBps,
+  };
+}
+
+export interface PublishedAudioTelemetry {
+  codecMimeType: string | null;
+  clockRate: number | null;
+  channels: number | null;
+  sdpFmtpLine: string | null;
+  configuredMaxBitrateBps: number | null;
+  targetBitrateBps: number | null;
+  bytesSent: number;
+  packetsSent: number;
+  timestampMs: number;
+  measuredBitrateBps: number | null;
+}
+
+/**
+ * Inspect WebRTC RTCRtpSender encoding parameters and outbound-rtp stats for a
+ * published LiveKit audio track.
+ */
+export async function getPublishedAudioTelemetry(
+  localTrack: LocalAudioTrack | null | undefined,
+  previousSample?: { bytesSent: number; timestampMs: number }
+): Promise<PublishedAudioTelemetry | null> {
+  if (!localTrack || typeof localTrack.getRTCStatsReport !== "function") {
+    return null;
+  }
+  const report = await localTrack.getRTCStatsReport();
+  if (!report) {
+    return null;
+  }
+
+  let outboundRtp:
+    | {
+        codecId?: string;
+        bytesSent?: number;
+        packetsSent?: number;
+        targetBitrate?: number;
+        timestamp?: number;
+      }
+    | undefined;
+  const codecs = new Map<
+    string,
+    { mimeType?: string; clockRate?: number; channels?: number; sdpFmtpLine?: string }
+  >();
+
+  report.forEach((stat) => {
+    const entry = stat as unknown as Record<string, unknown>;
+    if (entry.type === "codec" && typeof entry.id === "string") {
+      codecs.set(entry.id, {
+        mimeType: typeof entry.mimeType === "string" ? entry.mimeType : undefined,
+        clockRate: typeof entry.clockRate === "number" ? entry.clockRate : undefined,
+        channels: typeof entry.channels === "number" ? entry.channels : undefined,
+        sdpFmtpLine: typeof entry.sdpFmtpLine === "string" ? entry.sdpFmtpLine : undefined,
+      });
+    } else if (
+      entry.type === "outbound-rtp" &&
+      (entry.kind === "audio" || entry.mediaType === "audio")
+    ) {
+      outboundRtp = {
+        codecId: typeof entry.codecId === "string" ? entry.codecId : undefined,
+        bytesSent: typeof entry.bytesSent === "number" ? entry.bytesSent : undefined,
+        packetsSent: typeof entry.packetsSent === "number" ? entry.packetsSent : undefined,
+        targetBitrate: typeof entry.targetBitrate === "number" ? entry.targetBitrate : undefined,
+        timestamp: typeof entry.timestamp === "number" ? entry.timestamp : undefined,
+      };
+    }
+  });
+
+  if (!outboundRtp) {
+    return null;
+  }
+
+  const codec = outboundRtp.codecId ? codecs.get(outboundRtp.codecId) : undefined;
+  const senderMaxBitrate = localTrack.sender?.getParameters?.()?.encodings?.[0]?.maxBitrate;
+  const bytesSent = outboundRtp.bytesSent ?? 0;
+  const timestampMs = outboundRtp.timestamp ?? 0;
+  let measuredBitrateBps: number | null = null;
+  if (previousSample && timestampMs > previousSample.timestampMs && bytesSent >= previousSample.bytesSent) {
+    const dtSec = (timestampMs - previousSample.timestampMs) / 1000;
+    measuredBitrateBps = Math.round(((bytesSent - previousSample.bytesSent) * 8) / dtSec);
+  }
+
+  return {
+    codecMimeType: codec?.mimeType ?? null,
+    clockRate: codec?.clockRate ?? null,
+    channels: codec?.channels ?? null,
+    sdpFmtpLine: codec?.sdpFmtpLine ?? null,
+    configuredMaxBitrateBps: typeof senderMaxBitrate === "number" ? senderMaxBitrate : null,
+    targetBitrateBps: typeof outboundRtp.targetBitrate === "number" ? outboundRtp.targetBitrate : null,
+    bytesSent,
+    packetsSent: outboundRtp.packetsSent ?? 0,
+    timestampMs,
+    measuredBitrateBps,
+  };
+}
+
 /**
  * Captures browser tab or screen audio via getDisplayMedia without microphone fallback
  * or voice-processing filters so shared audio stays stereo.
@@ -63,16 +394,21 @@ export async function captureDeviceAudioForBroadcast(
 
   let displayStream: MediaStream;
   try {
-    displayStream = await mediaDevices.getDisplayMedia({
-      video: true, // Required by Chromium/Safari to open the tab/window/screen audio picker
-      audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-        channelCount: 2,
-        sampleRate: 48000,
-      } as MediaTrackConstraints,
-    });
+    try {
+      displayStream = await mediaDevices.getDisplayMedia({
+        video: true, // Required by Chromium/Safari to open the tab/window/screen audio picker
+        audio: JAMSYNC_AUDIO_CAPTURE_OPTIONS as MediaTrackConstraints,
+      });
+    } catch (constraintErr) {
+      const name = (constraintErr as { name?: string })?.name;
+      if (name !== "OverconstrainedError") {
+        throw constraintErr;
+      }
+      displayStream = await mediaDevices.getDisplayMedia({
+        video: true,
+        audio: FALLBACK_AUDIO_CAPTURE_CONSTRAINTS,
+      });
+    }
   } catch (err) {
     const domErr = err as { name?: string; message?: string };
     if (domErr?.name === "NotAllowedError" || domErr?.name === "PermissionDeniedError" || domErr?.name === "AbortError") {
@@ -145,7 +481,7 @@ export async function captureDeviceAudioForBroadcast(
   try {
     localTrack = options.createLocalAudioTrack
       ? options.createLocalAudioTrack(rawAudioTrack)
-      : new LocalAudioTrack(rawAudioTrack, undefined, false);
+      : new LocalAudioTrack(rawAudioTrack, JAMSYNC_AUDIO_CAPTURE_OPTIONS as MediaTrackConstraints, true);
     if (!localTrack.source || localTrack.source === Track.Source.Unknown) {
       localTrack.source = Track.Source.ScreenShareAudio;
     }
@@ -411,22 +747,7 @@ export function createLiveKitSessionCoordinator(options: LiveKitSessionCoordinat
   let disposed = false;
   const intentionalRooms = new WeakSet<Room>();
 
-  const defaultRoomFactory = () =>
-    new Room({
-      adaptiveStream: true,
-      dynacast: false,
-      audioCaptureDefaults: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-      },
-      publishDefaults: {
-        audioPreset: AudioPresets.musicHighQualityStereo,
-        forceStereo: true,
-        dtx: false,
-        red: true,
-      },
-    });
+  const defaultRoomFactory = createDefaultLiveKitRoom;
 
   const disconnectRoomSafely = async (room: Room | null) => {
     if (!room) return;
@@ -641,6 +962,7 @@ export function attachExistingRemoteAudio(
   }
 
   setCurrentSid(matchedTrack.sid);
+  configureLowLatencyAudioReceiver(matchedTrack.remoteTrack);
   const stream = new MediaStream([matchedTrack.remoteTrack.mediaStreamTrack]);
   callbacks.onRemoteAudioSubscribed(matchedTrack.remoteTrack, stream, matchedTrack.sid);
   callbacks.onRemoteAudioMutedChanged?.(matchedTrack.isMuted);
@@ -665,14 +987,7 @@ export async function publishAudioTrackSafely(
       "Stop the current broadcast before starting a new audio source."
     );
   }
-  await room.localParticipant.publishTrack(localTrack, {
-    name: "jamsync-tab-audio",
-    source: Track.Source.ScreenShareAudio,
-    audioPreset: AudioPresets.musicHighQualityStereo,
-    forceStereo: true,
-    dtx: false,
-    red: true,
-  });
+  await room.localParticipant.publishTrack(localTrack, resolveAudioPublishOptions(localTrack));
 }
 
 export function resolveLiveKitServerUrl(
@@ -707,23 +1022,7 @@ export async function connectToLiveKitRoom(
     .filter((s) => s.urls.length > 0);
   const connectOptions = validIceServers.length > 0 ? { rtcConfig: { iceServers: validIceServers } } : undefined;
 
-  const room = roomFactory
-    ? roomFactory()
-    : new Room({
-        adaptiveStream: true,
-        dynacast: false,
-        audioCaptureDefaults: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-        },
-        publishDefaults: {
-          audioPreset: AudioPresets.musicHighQualityStereo,
-          forceStereo: true,
-          dtx: false,
-          red: true,
-        },
-      });
+  const room = roomFactory ? roomFactory() : createDefaultLiveKitRoom();
 
   let activeRemoteSid: string | null = null;
   const getCurrentSid = () => activeRemoteSid;
@@ -738,6 +1037,7 @@ export async function connectToLiveKitRoom(
         return;
       }
       activeRemoteSid = sid;
+      configureLowLatencyAudioReceiver(track);
       const stream = new MediaStream([track.mediaStreamTrack]);
       callbacks.onRemoteAudioSubscribed(track, stream, sid);
       callbacks.onRemoteAudioMutedChanged?.(publication?.isMuted ?? false);

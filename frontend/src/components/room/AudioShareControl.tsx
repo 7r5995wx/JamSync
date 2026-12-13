@@ -5,7 +5,7 @@ import { AlertTriangle, ChevronDown, Laptop, MicOff, Radio, RefreshCw, Users, Vo
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AudioVisualizer } from "@/components/room/AudioVisualizer";
-import { AudioCaptureError } from "@/lib/livekit";
+import { AudioCaptureError, JAMSYNC_AUDIO_TARGET_BITRATE_BPS } from "@/lib/livekit";
 import type {
   AudioCaptureCapabilitiesResponse,
   BroadcastLifecycleStatus,
@@ -267,7 +267,7 @@ export function AudioShareControl({
               <span className="flex items-center gap-2">
                 <Laptop className="h-3.5 w-3.5 text-[#D8E36A]" />
                 Browser Audio Capabilities ({capabilities.recommendedCodec} ·{" "}
-                {capabilities.recommendedBitrateKbps} kbps)
+                {Math.round(JAMSYNC_AUDIO_TARGET_BITRATE_BPS / 1000)} kbps)
               </span>
               <ChevronDown
                 className={`h-4 w-4 transition-transform ${showSpecs ? "rotate-180" : ""}`}

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import {
+  AudioPresets,
   DisconnectReason,
   RemoteAudioTrack,
   RoomEvent,
@@ -11,13 +12,22 @@ import {
 } from "livekit-client";
 import {
   AudioCaptureError,
+  JAMSYNC_AUDIO_CAPTURE_OPTIONS,
+  JAMSYNC_AUDIO_JITTER_BUFFER_TARGET_MS,
+  JAMSYNC_AUDIO_PUBLISH_DEFAULTS,
+  JAMSYNC_AUDIO_TARGET_BITRATE_BPS,
   captureDeviceAudioForBroadcast,
+  configureLowLatencyAudioReceiver,
   connectToLiveKitRoom,
   createControlledLiveKitReconnector,
+  createDefaultLiveKitRoom,
   createLiveKitSessionCoordinator,
+  getPublishedAudioTelemetry,
+  getSubscribedAudioTelemetry,
   isRecoverableLiveKitDisconnect,
   isStreamingTokenExpired,
   publishAudioTrackSafely,
+  resolveAudioPublishOptions,
   resolveLiveKitServerUrl,
 } from "../src/lib/livekit";
 import {
@@ -240,11 +250,16 @@ test("publishAudioTrackSafely publishes with ScreenShareAudio source, prevents d
     {
       name: "jamsync-tab-audio",
       source: Track.Source.ScreenShareAudio,
-      audioPreset: (fakeRoom.localParticipant.published[0].options as { audioPreset?: unknown }).audioPreset,
+      audioPreset: AudioPresets.musicHighQualityStereo,
       forceStereo: true,
       dtx: false,
-      red: true,
+      red: false,
     }
+  );
+  assert.equal(
+    (fakeRoom.localParticipant.published[0].options as { audioPreset?: { maxBitrate?: number } }).audioPreset
+      ?.maxBitrate,
+    128_000
   );
 
   await assert.rejects(
@@ -937,4 +952,274 @@ test("outdated in-flight Room.connect self-disconnects cleanly when superseded m
   assert.equal(coordinator.getActiveRoom(), rooms[1] as unknown as Room);
 
   await coordinator.dispose();
+});
+
+test("128 kbps stereo Opus constants and default Room publish options are configured cleanly", () => {
+  assert.equal(JAMSYNC_AUDIO_TARGET_BITRATE_BPS, 128_000);
+  assert.equal(JAMSYNC_AUDIO_PUBLISH_DEFAULTS.audioPreset, AudioPresets.musicHighQualityStereo);
+  assert.equal(JAMSYNC_AUDIO_PUBLISH_DEFAULTS.forceStereo, true);
+  assert.equal(JAMSYNC_AUDIO_PUBLISH_DEFAULTS.dtx, false);
+  assert.equal(JAMSYNC_AUDIO_PUBLISH_DEFAULTS.red, false);
+  assert.deepEqual(JAMSYNC_AUDIO_CAPTURE_OPTIONS, {
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+    channelCount: 2,
+    sampleRate: 48000,
+  });
+
+  const room = createDefaultLiveKitRoom();
+  assert.equal(room.options.adaptiveStream, false);
+  assert.equal(room.options.dynacast, false);
+  assert.equal(room.options.publishDefaults?.audioPreset?.maxBitrate, 128_000);
+  assert.equal(room.options.publishDefaults?.forceStereo, true);
+  assert.equal(room.options.publishDefaults?.dtx, false);
+  assert.equal(room.options.publishDefaults?.red, false);
+  assert.equal(room.options.audioCaptureDefaults?.echoCancellation, false);
+  assert.equal(room.options.audioCaptureDefaults?.noiseSuppression, false);
+  assert.equal(room.options.audioCaptureDefaults?.autoGainControl, false);
+});
+
+test("captureDeviceAudioForBroadcast requests stereo raw constraints and falls back gracefully on OverconstrainedError", async () => {
+  const videoTrack = createFakeTrack("video", "Screen");
+  const audioTrack = createFakeTrack("audio", "YouTube Music");
+  const seenConstraints: Array<DisplayMediaStreamOptions | undefined> = [];
+
+  const result = await captureDeviceAudioForBroadcast({
+    mediaDevices: {
+      getDisplayMedia: async (constraints) => {
+        seenConstraints.push(constraints);
+        if (seenConstraints.length === 1) {
+          const err = new Error("Unsupported sampleRate");
+          err.name = "OverconstrainedError";
+          throw err;
+        }
+        return new FakeMediaStream([videoTrack, audioTrack]) as unknown as MediaStream;
+      },
+    },
+    createLocalAudioTrack: (raw) =>
+      ({
+        mediaStreamTrack: raw,
+        stop() {
+          raw.stop();
+        },
+      }) as unknown as LocalAudioTrack,
+    createMediaStream: (tracks) => new FakeMediaStream(tracks) as unknown as MediaStream,
+  });
+
+  assert.equal(seenConstraints.length, 2);
+  assert.deepEqual(seenConstraints[0]?.audio, JAMSYNC_AUDIO_CAPTURE_OPTIONS);
+  assert.deepEqual(seenConstraints[1]?.audio, {
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+  });
+  result.stopDisplayStream();
+});
+
+test("resolveAudioPublishOptions preserves stereo when supported and adapts gracefully for mono sources", () => {
+  const stereoTrack = {
+    mediaStreamTrack: { getSettings: () => ({ channelCount: 2 }) },
+  } as unknown as LocalAudioTrack;
+  const monoTrack = {
+    mediaStreamTrack: { getSettings: () => ({ channelCount: 1 }) },
+  } as unknown as LocalAudioTrack;
+  const unknownChannelsTrack = {
+    mediaStreamTrack: { getSettings: () => ({}) },
+  } as unknown as LocalAudioTrack;
+
+  assert.equal(resolveAudioPublishOptions(stereoTrack).forceStereo, true);
+  assert.equal(resolveAudioPublishOptions(unknownChannelsTrack).forceStereo, true);
+  assert.equal(resolveAudioPublishOptions(monoTrack).forceStereo, false);
+  assert.equal(resolveAudioPublishOptions(monoTrack).audioPreset?.maxBitrate, 128_000);
+  assert.equal(resolveAudioPublishOptions(stereoTrack).red, false);
+  assert.equal(resolveAudioPublishOptions(stereoTrack).dtx, false);
+});
+
+test("getPublishedAudioTelemetry reads Opus codec, stereo channels, maxBitrate, and computes measured bps", async () => {
+  const sampleStats = new Map<string, Record<string, unknown>>([
+    [
+      "CODEC_1",
+      {
+        id: "CODEC_1",
+        type: "codec",
+        mimeType: "audio/opus",
+        clockRate: 48000,
+        channels: 2,
+        sdpFmtpLine: "minptime=10;useinbandfec=1;stereo=1",
+      },
+    ],
+    [
+      "OUT_1",
+      {
+        id: "OUT_1",
+        type: "outbound-rtp",
+        kind: "audio",
+        codecId: "CODEC_1",
+        bytesSent: 64_000,
+        packetsSent: 200,
+        targetBitrate: 128_000,
+        timestamp: 2000,
+      },
+    ],
+  ]);
+
+  const fakeLocalTrack = {
+    sender: {
+      getParameters: () => ({ encodings: [{ maxBitrate: 128_000 }] }),
+    },
+    getRTCStatsReport: async () => sampleStats as unknown as RTCStatsReport,
+  } as unknown as LocalAudioTrack;
+
+  const telemetry = await getPublishedAudioTelemetry(fakeLocalTrack, {
+    bytesSent: 32_000,
+    timestampMs: 1000,
+  });
+
+  assert.deepEqual(telemetry, {
+    codecMimeType: "audio/opus",
+    clockRate: 48000,
+    channels: 2,
+    sdpFmtpLine: "minptime=10;useinbandfec=1;stereo=1",
+    configuredMaxBitrateBps: 128_000,
+    targetBitrateBps: 128_000,
+    bytesSent: 64_000,
+    packetsSent: 200,
+    timestampMs: 2000,
+    measuredBitrateBps: 256_000,
+  });
+});
+
+test("configureLowLatencyAudioReceiver sets jitterBufferTarget when supported and connectToLiveKitRoom applies it", async () => {
+  assert.equal(JAMSYNC_AUDIO_JITTER_BUFFER_TARGET_MS, 25);
+
+  const receiverWithJb = { jitterBufferTarget: null as number | null };
+  assert.equal(
+    configureLowLatencyAudioReceiver({ receiver: receiverWithJb as unknown as RTCRtpReceiver }),
+    true
+  );
+  assert.equal(receiverWithJb.jitterBufferTarget, 25);
+
+  const unsupportedReceiver = {};
+  assert.equal(
+    configureLowLatencyAudioReceiver({ receiver: unsupportedReceiver as unknown as RTCRtpReceiver }),
+    false
+  );
+  assert.equal(configureLowLatencyAudioReceiver(null), false);
+
+  const fakeRoom = new FakeRoom();
+  const trackReceiver = { jitterBufferTarget: null as number | null };
+  const fakeRemoteTrack = Object.create(RemoteAudioTrack.prototype) as RemoteAudioTrack;
+  Object.defineProperty(fakeRemoteTrack, "kind", { value: Track.Kind.Audio });
+  Object.defineProperty(fakeRemoteTrack, "sid", { value: "sid-low-lat" });
+  Object.defineProperty(fakeRemoteTrack, "mediaStreamTrack", {
+    value: createFakeTrack("audio", "Host Tab"),
+  });
+  Object.defineProperty(fakeRemoteTrack, "receiver", { value: trackReceiver });
+
+  await connectToLiveKitRoom(
+    sampleToken,
+    {
+      onRemoteAudioSubscribed: () => {},
+      onRemoteAudioUnsubscribed: () => {},
+    },
+    () => fakeRoom as unknown as Room
+  );
+
+  fakeRoom.emit(RoomEvent.TrackSubscribed, fakeRemoteTrack, {
+    trackSid: "sid-low-lat",
+    isMuted: false,
+  });
+  assert.equal(trackReceiver.jitterBufferTarget, 25);
+});
+
+test("getSubscribedAudioTelemetry computes interval jitter-buffer, playout, RTT, and rx bitrate deltas", async () => {
+  const stats = new Map<string, Record<string, unknown>>([
+    [
+      "CODEC_RX",
+      {
+        id: "CODEC_RX",
+        type: "codec",
+        mimeType: "audio/opus",
+        clockRate: 48000,
+        channels: 2,
+      },
+    ],
+    [
+      "PAIR_1",
+      {
+        id: "PAIR_1",
+        type: "candidate-pair",
+        nominated: true,
+        state: "succeeded",
+        currentRoundTripTime: 0.024,
+      },
+    ],
+    [
+      "PLAYOUT_1",
+      {
+        id: "PLAYOUT_1",
+        type: "media-playout",
+        kind: "audio",
+        totalPlayoutDelay: 4200,
+        totalSamplesCount: 100_000,
+      },
+    ],
+    [
+      "IN_1",
+      {
+        id: "IN_1",
+        type: "inbound-rtp",
+        kind: "audio",
+        codecId: "CODEC_RX",
+        packetsReceived: 500,
+        packetsLost: 0,
+        bytesReceived: 80_000,
+        jitter: 0.002,
+        jitterBufferDelay: 12.5,
+        jitterBufferTargetDelay: 10.0,
+        jitterBufferEmittedCount: 400,
+        concealedSamples: 120,
+        concealmentEvents: 1,
+        timestamp: 3000,
+      },
+    ],
+  ]);
+
+  const fakeRemoteTrack = {
+    getRTCStatsReport: async () => stats as unknown as RTCStatsReport,
+  } as unknown as RemoteAudioTrack;
+
+  const telemetry = await getSubscribedAudioTelemetry(fakeRemoteTrack, {
+    bytesReceived: 48_000,
+    jitterBufferDelaySec: 7.5,
+    jitterBufferTargetDelaySec: 5.0,
+    jitterBufferEmittedCount: 200,
+    totalPlayoutDelaySec: 2100,
+    totalPlayoutSamples: 50_000,
+    timestampMs: 1000,
+  });
+
+  assert.deepEqual(telemetry, {
+    codecMimeType: "audio/opus",
+    clockRate: 48000,
+    channels: 2,
+    packetsReceived: 500,
+    packetsLost: 0,
+    bytesReceived: 80_000,
+    jitterMs: 2,
+    rttMs: 24,
+    jitterBufferDelaySec: 12.5,
+    jitterBufferTargetDelaySec: 10,
+    jitterBufferEmittedCount: 400,
+    totalPlayoutDelaySec: 4200,
+    totalPlayoutSamples: 100_000,
+    concealedSamples: 120,
+    concealmentEvents: 1,
+    timestampMs: 3000,
+    avgJitterBufferDelayMs: 25,
+    avgJitterBufferTargetDelayMs: 25,
+    avgPlayoutDelayMs: 42,
+    rxBitrateBps: 128_000,
+  });
 });

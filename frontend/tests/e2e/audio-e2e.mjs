@@ -308,6 +308,9 @@ async function collectWebRtcStats(client) {
         connectionState: pc.connectionState,
         inboundAudio: [],
         outboundAudio: [],
+        senderMaxBitrates: pc.getSenders()
+          .filter((s) => s.track && s.track.kind === "audio")
+          .map((s) => s.getParameters()?.encodings?.[0]?.maxBitrate ?? null),
         activeCandidatePairs: [],
         codecs: [],
       };
@@ -321,10 +324,21 @@ async function collectWebRtcStats(client) {
           });
         }
         if (r.type === "outbound-rtp" && r.kind === "audio") {
-          summary.outboundAudio.push({ packetsSent: r.packetsSent, bytesSent: r.bytesSent });
+          summary.outboundAudio.push({
+            codecId: r.codecId,
+            packetsSent: r.packetsSent,
+            bytesSent: r.bytesSent,
+            targetBitrate: r.targetBitrate,
+          });
         }
         if (r.type === "codec") {
-          summary.codecs.push({ mimeType: r.mimeType, clockRate: r.clockRate, channels: r.channels });
+          summary.codecs.push({
+            id: r.id,
+            mimeType: r.mimeType,
+            clockRate: r.clockRate,
+            channels: r.channels,
+            sdpFmtpLine: r.sdpFmtpLine,
+          });
         }
         if (r.type === "candidate-pair" && (r.state === "succeeded" || r.nominated)) {
           const local = candidates[r.localCandidateId] || {};
@@ -443,10 +457,10 @@ try {
   await waitFor(() => hostClient.eval(`window.location.pathname === "/"`), 15000, "host redirect", hostClient);
   pass("2. Host Account Created", hostUser);
 
-  await clickByText(hostClient, "button", "Host a Listening Party");
+  await clickByText(hostClient, "button", "Host a Listening Room");
   await waitFor(() => hostClient.eval(`Boolean(document.querySelector('input[placeholder*="Late Night"]'))`), 5000, "create modal", hostClient);
   await reactSetInput(hostClient, 'input[placeholder*="Late Night"]', "E2E Stereo Lounge");
-  await clickByText(hostClient, "button", "Create Party");
+  await clickByText(hostClient, "button", "Open Listening Room");
 
   const roomCode = await waitFor(async () => {
     const p = await hostClient.eval(`window.location.pathname`);
@@ -455,13 +469,17 @@ try {
   }, 15000, "room navigation", hostClient);
 
   await waitFor(
-    () => hostClient.eval(`document.body.innerText.includes("Media Connected") && document.body.innerText.includes("Sync: connected")`),
+    () => hostClient.eval(`(() => { const t = document.body.innerText.toLowerCase(); return t.includes("media connected") && t.includes("sync: connected"); })()`),
     15000,
     "host LiveKit & STOMP connected",
     hostClient
   );
+  const has128KbpsCap = await hostClient.eval(
+    `document.body.innerText.toLowerCase().includes("opus stereo (48khz) · 128 kbps")`
+  );
+  assert(has128KbpsCap, "Expected Browser Audio Capabilities banner to advertise Opus Stereo (48kHz) · 128 kbps");
   await clickByText(hostClient, "button", "Start Listening Party");
-  await waitFor(() => hostClient.eval(`document.body.innerText.includes("ACTIVE")`), 10000, "room ACTIVE after Start Party", hostClient);
+  await waitFor(() => hostClient.eval(`document.body.innerText.toUpperCase().includes("ACTIVE")`), 10000, "room ACTIVE after Start Party", hostClient);
   pass("3. Room Created & Started", `${roomCode} ACTIVE (no transactional race)`);
 
   // Launch Listener Chrome (default autoplay policy)
@@ -472,9 +490,9 @@ try {
   await listenerClient.navigate(`${APP_URL}/join/${roomCode}`);
   await waitFor(() => listenerClient.eval(`Boolean(document.querySelector('input[placeholder*="How should"]'))`), 10000, "join input", listenerClient);
   await reactSetInput(listenerClient, 'input[placeholder*="How should"]', `Listener_${suffix}`);
-  await clickByText(listenerClient, "button", "Join Listening Party");
+  await clickByText(listenerClient, "button", "Enter Listening Room");
   await waitFor(
-    () => listenerClient.eval(`window.location.pathname === "/rooms/${roomCode}" && document.body.innerText.includes("Listener Stage") && document.body.innerText.includes("Low-latency WebRTC SFU stream") && document.body.innerText.includes("Sync: connected")`),
+    () => listenerClient.eval(`(() => { const t = document.body.innerText.toLowerCase(); return window.location.pathname === "/rooms/${roomCode}" && t.includes("listener stage") && t.includes("webrtc sfu receiver · read-only listener") && t.includes("sync: connected"); })()`),
     15000,
     "listener studio ready",
     listenerClient
@@ -490,11 +508,11 @@ try {
   // Host starts sharing
   await hostClient.send("Page.bringToFront");
   await clickByText(hostClient, "button", "Share Browser Tab Audio");
-  await waitFor(() => hostClient.eval(`document.body.innerText.includes("TRANSMITTING LIVE")`), 15000, "host transmitting live", hostClient);
+  await waitFor(() => hostClient.eval(`document.body.innerText.toLowerCase().includes("on air — sharing tab audio")`), 15000, "host transmitting live", hostClient);
   pass("5. Host Browser-Tab Audio Broadcast", "Captured via native Chrome getDisplayMedia & published to LiveKit");
 
   await waitFor(
-    () => listenerClient.eval(`document.body.innerText.includes("Host is sharing audio") && Boolean(document.querySelector("audio")?.srcObject)`),
+    () => listenerClient.eval(`document.body.innerText.toLowerCase().includes("receiving real-time browser tab audio") && Boolean(document.querySelector("audio")?.srcObject)`),
     15000,
     "listener audio track subscription",
     listenerClient
@@ -503,11 +521,16 @@ try {
   assert(sig1.maxRms > 0.01 && sig1.peakHz >= 415 && sig1.peakHz <= 465, `Expected ~440Hz non-silent audio, got ${JSON.stringify(sig1)}`);
   const hStats = await collectWebRtcStats(hostClient);
   const lStats = await collectWebRtcStats(listenerClient);
-  const outRtp = hStats.flatMap((s) => s.outboundAudio).find((a) => a.bytesSent > 0);
+  const outPc = hStats.find((s) => s.outboundAudio.some((a) => a.bytesSent > 0));
+  const outRtp = outPc?.outboundAudio.find((a) => a.bytesSent > 0);
+  const outCodec = outPc?.codecs.find((c) => c.id === outRtp?.codecId);
+  const maxBitrate = outPc?.senderMaxBitrates?.[0];
   const inRtp = lStats.flatMap((s) => s.inboundAudio).find((a) => a.bytesReceived > 0);
   const pair = lStats.flatMap((s) => s.activeCandidatePairs).find((p) => p.state === "succeeded");
   assert(outRtp && inRtp && pair, "Missing active WebRTC RTP or ICE candidate pair");
-  pass("6. End-to-End Real WebRTC Audio + ICE Stats", `RMS=${sig1.maxRms.toFixed(4)}, Peak=${sig1.peakHz}Hz, sent=${outRtp.bytesSent}B, recv=${inRtp.bytesReceived}B, ICE=${pair.localType}/${pair.localProtocol}`);
+  assert(outCodec?.mimeType?.toLowerCase() === "audio/opus", `Expected Opus codec, got ${JSON.stringify(outCodec)}`);
+  assert(maxBitrate === 128000, `Expected maxBitrate 128000, got ${maxBitrate}`);
+  pass("6. End-to-End Real WebRTC Audio + ICE Stats", `RMS=${sig1.maxRms.toFixed(4)}, Peak=${sig1.peakHz}Hz, codec=${outCodec.mimeType}/${outCodec.clockRate}/${outCodec.channels}ch, maxBitrate=${maxBitrate}, sent=${outRtp.bytesSent}B, recv=${inRtp.bytesReceived}B, ICE=${pair.localType}/${pair.localProtocol}`);
 
   // Listener Mute & Volume
   await listenerClient.eval(`document.querySelector('button[title="Mute"]').click()`);
@@ -537,19 +560,26 @@ try {
   await waitFor(() => coClient.eval(`window.location.pathname === "/"`), 15000, "cohost home", coClient);
   await coClient.navigate(`${APP_URL}/rooms/${roomCode}`);
   await waitFor(
-    () => coClient.eval(`document.body.innerText.includes("Host is sharing audio") && Boolean(document.querySelector("audio")?.srcObject)`),
+    () => coClient.eval(`document.body.innerText.toLowerCase().includes("receiving real-time browser tab audio") && Boolean(document.querySelector("audio")?.srcObject)`),
     15000,
     "cohost initial listener stream",
     coClient
   );
-  // Host promotes coUser to CO_HOST
+  // Host opens participant moderation menu for coUser and promotes to CO_HOST
   await hostClient.eval(`(() => {
-    const btns = Array.from(document.querySelectorAll('button[title="Promote to Co-Host"]'));
-    if (btns.length === 0) throw new Error("Promote button missing");
-    btns[0].click();
+    const manageBtn = document.querySelector('button[aria-label="Manage ${coUser}"]');
+    if (!manageBtn) throw new Error("Participant menu button missing for ${coUser}");
+    manageBtn.click();
   })()`);
   await waitFor(
-    () => coClient.eval(`document.body.innerText.includes("Host Audio Broadcast Deck") && document.body.innerText.includes("Host is sharing audio") && Boolean(document.querySelector("audio")?.srcObject)`),
+    () => hostClient.eval(`Array.from(document.querySelectorAll('button[role="menuitem"]')).some(b => (b.textContent || "").includes("Promote to Co-Host"))`),
+    5000,
+    "promote menuitem visible",
+    hostClient
+  );
+  await clickByText(hostClient, 'button[role="menuitem"]', "Promote to Co-Host");
+  await waitFor(
+    () => coClient.eval(`(() => { const t = document.body.innerText.toLowerCase(); return t.includes("host broadcast console") && t.includes("receiving real-time browser tab audio") && Boolean(document.querySelector("audio")?.srcObject); })()`),
     15000,
     "promoted cohost retains Listener Stage audio playback",
     coClient
@@ -568,7 +598,7 @@ try {
   await lateClient.navigate(`${APP_URL}/join/${roomCode}`);
   await waitFor(() => lateClient.eval(`Boolean(document.querySelector('input[placeholder*="How should"]'))`), 10000, "late join input", lateClient);
   await reactSetInput(lateClient, 'input[placeholder*="How should"]', `Late_${suffix}`);
-  await clickByText(lateClient, "button", "Join Listening Party");
+  await clickByText(lateClient, "button", "Enter Listening Room");
   await waitFor(
     () => lateClient.eval(`window.location.pathname === "/rooms/${roomCode}" && Boolean(document.querySelector("audio")?.srcObject)`),
     15000,
@@ -578,12 +608,12 @@ try {
   await lateClient.eval(`window.__reloadSentinel = true`);
   await lateClient.send("Page.reload", {});
   await waitFor(
-    () => lateClient.eval(`window.__reloadSentinel === undefined && window.location.pathname === "/rooms/${roomCode}" && document.body.innerText.includes("Listener Stage") && Boolean(document.querySelector("audio")?.srcObject)`),
+    () => lateClient.eval(`window.__reloadSentinel === undefined && window.location.pathname === "/rooms/${roomCode}" && document.body.innerText.toLowerCase().includes("listener stage") && Boolean(document.querySelector("audio")?.srcObject)`),
     15000,
     "late joiner reload subscription",
     lateClient
   );
-  const blocked = await lateClient.eval(`document.body.innerText.includes("Playback blocked — click to listen")`);
+  const blocked = await lateClient.eval(`document.body.innerText.toLowerCase().includes("playback blocked by browser autoplay policy")`);
   if (blocked) {
     await clickByText(lateClient, "button", "Enable Audio Playback");
     await sleep(250);
@@ -597,20 +627,20 @@ try {
 
   // Stop & Re-share without duplicate tracks
   await clickByText(hostClient, "button", "Stop Sharing Audio");
-  await waitFor(() => hostClient.eval(`document.body.innerText.includes("STANDBY")`), 10000, "host standby", hostClient);
+  await waitFor(() => hostClient.eval(`document.body.innerText.toLowerCase().includes("standby")`), 10000, "host standby", hostClient);
   await waitFor(
-    () => listenerClient.eval(`document.body.innerText.includes("Host stopped sharing") && !document.querySelector("audio")?.srcObject`),
+    () => listenerClient.eval(`document.body.innerText.toLowerCase().includes("stopped sharing audio") && !document.querySelector("audio")?.srcObject`),
     10000,
     "listener stopped state",
     listenerClient
   );
-  pass("10. Stop Sharing Transition", "Host STANDBY; Listener cleared <audio>.srcObject");
+  pass("10. Stop Sharing Transition", "Host Standby; Listener cleared <audio>.srcObject");
 
   await hostClient.send("Page.bringToFront");
   await clickByText(hostClient, "button", "Share Browser Tab Audio");
-  await waitFor(() => hostClient.eval(`document.body.innerText.includes("TRANSMITTING LIVE")`), 15000, "host re-share", hostClient);
+  await waitFor(() => hostClient.eval(`document.body.innerText.toLowerCase().includes("on air — sharing tab audio")`), 15000, "host re-share", hostClient);
   await waitFor(
-    () => listenerClient.eval(`document.body.innerText.includes("Host is sharing audio") && Boolean(document.querySelector("audio")?.srcObject)`),
+    () => listenerClient.eval(`document.body.innerText.toLowerCase().includes("receiving real-time browser tab audio") && Boolean(document.querySelector("audio")?.srcObject)`),
     15000,
     "listener re-subscribed",
     listenerClient
@@ -624,8 +654,8 @@ try {
   // Tab close triggers rawTrack.onended -> automatic stop
   await fetch(`http://127.0.0.1:19322/json/close/${hostTargets[0].id}`);
   toneTab.close();
-  await waitFor(() => hostClient.eval(`document.body.innerText.includes("STANDBY")`), 10000, "host auto-stop on tab close", hostClient);
-  await waitFor(() => listenerClient.eval(`document.body.innerText.includes("Host stopped sharing")`), 10000, "listener stop on tab close", listenerClient);
+  await waitFor(() => hostClient.eval(`document.body.innerText.toLowerCase().includes("standby")`), 10000, "host auto-stop on tab close", hostClient);
+  await waitFor(() => listenerClient.eval(`document.body.innerText.toLowerCase().includes("stopped sharing audio")`), 10000, "listener stop on tab close", listenerClient);
   pass("12. Source Tab Close Auto-Stop", "Chrome track.onended stopped Host & updated Listener cleanly");
 
   // 523Hz re-share + Host unexpected refresh while sharing
@@ -634,21 +664,21 @@ try {
   await toneTab2.eval("window.startTone(523)");
   await hostClient.send("Page.bringToFront");
   await clickByText(hostClient, "button", "Share Browser Tab Audio");
-  await waitFor(() => hostClient.eval(`document.body.innerText.includes("TRANSMITTING LIVE")`), 15000, "host 523Hz share", hostClient);
-  await waitFor(() => listenerClient.eval(`document.body.innerText.includes("Host is sharing audio")`), 15000, "listener 523Hz subscribe", listenerClient);
+  await waitFor(() => hostClient.eval(`document.body.innerText.toLowerCase().includes("on air — sharing tab audio")`), 15000, "host 523Hz share", hostClient);
+  await waitFor(() => listenerClient.eval(`document.body.innerText.toLowerCase().includes("receiving real-time browser tab audio")`), 15000, "listener 523Hz subscribe", listenerClient);
   const sig523 = await measureAudioSignal(listenerClient);
   assert(sig523.peakHz >= 495 && sig523.peakHz <= 550, `Expected ~523Hz, got ${sig523.peakHz}Hz`);
 
   await hostClient.eval(`window.__reloadSentinel = true`);
   await hostClient.send("Page.reload", {});
   await waitFor(
-    () => hostClient.eval(`window.__reloadSentinel === undefined && document.body.innerText.includes("Media Connected") && document.body.innerText.includes("Share Browser Tab Audio")`),
+    () => hostClient.eval(`(() => { const t = document.body.innerText.toLowerCase(); return window.__reloadSentinel === undefined && t.includes("media connected") && t.includes("share browser tab audio"); })()`),
     15000,
     "host reload recovery",
     hostClient
   );
   await waitFor(
-    () => listenerClient.eval(`document.body.innerText.includes("Host stopped sharing") && !document.querySelector("audio")?.srcObject`),
+    () => listenerClient.eval(`document.body.innerText.toLowerCase().includes("stopped sharing audio") && !document.querySelector("audio")?.srcObject`),
     15000,
     "listener host refresh cleanup",
     listenerClient
@@ -656,8 +686,10 @@ try {
   pass("13. Host Refresh Recovery", `Verified 523Hz tone (${sig523.peakHz}Hz), then host refresh cleanly reset broadcast`);
 
   await clickByText(hostClient, "button", "End Party");
-  await waitFor(() => hostClient.eval(`document.body.innerText.includes("ENDED")`), 10000, "host ENDED", hostClient);
-  await waitFor(() => listenerClient.eval(`document.body.innerText.includes("PARTY ENDED")`), 10000, "listener PARTY ENDED", listenerClient);
+  await waitFor(() => hostClient.eval(`document.body.innerText.includes("Confirm End")`), 5000, "confirm end button", hostClient);
+  await clickByText(hostClient, "button", "Confirm End");
+  await waitFor(() => hostClient.eval(`document.body.innerText.toUpperCase().includes("ENDED")`), 10000, "host ENDED", hostClient);
+  await waitFor(() => listenerClient.eval(`document.body.innerText.toLowerCase().includes("party ended")`), 10000, "listener PARTY ENDED", listenerClient);
   pass("14. End Party Lifecycle", "Host & Listener transitioned to ENDED");
 
   // Guard checks: video-only screen share & unsupported browser UI message
@@ -676,12 +708,12 @@ try {
   await reactSetInput(gClient, 'input[type="password"]', "TestPass123!");
   await clickByText(gClient, 'main button[type="submit"]', "Create Account");
   await waitFor(() => gClient.eval(`window.location.pathname === "/"`), 15000, "guard home", gClient);
-  await clickByText(gClient, "button", "Host a Listening Party");
+  await clickByText(gClient, "button", "Host a Listening Room");
   await waitFor(() => gClient.eval(`Boolean(document.querySelector('input[placeholder*="Late Night"]'))`), 5000, "guard modal", gClient);
   await reactSetInput(gClient, 'input[placeholder*="Late Night"]', "Guard Check Lounge");
-  await clickByText(gClient, "button", "Create Party");
+  await clickByText(gClient, "button", "Open Listening Room");
   await waitFor(
-    () => gClient.eval(`window.location.pathname.startsWith("/rooms/JAM-") && document.body.innerText.includes("Media Connected")`),
+    () => gClient.eval(`window.location.pathname.startsWith("/rooms/JAM-") && document.body.innerText.toLowerCase().includes("media connected")`),
     15000,
     "guard studio",
     gClient
@@ -694,7 +726,7 @@ try {
     "no-audio / permission denial guidance",
     gClient
   );
-  const noAudioErr = await gClient.eval(`document.querySelector('div[class*="border-rose-500"]')?.innerText || ""`);
+  const noAudioErr = await gClient.eval(`Array.from(document.querySelectorAll('[role="alert"]')).pop()?.innerText || ""`);
   pass("15. No-Audio / Denial Guard UI", noAudioErr.replace(/\s+/g, " ").trim());
 
   // Permission denied guidance check (NotAllowedError)
