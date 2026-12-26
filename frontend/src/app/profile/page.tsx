@@ -115,7 +115,7 @@ export default function ProfileSettingsPage() {
               <LedIndicator tone="amber" size="xs" />
               <span className="hw-engraved">Operator Station · Profile & Receiver Calibration</span>
             </div>
-            <h1 className="mt-1 font-display text-3xl sm:text-4xl text-[#F2EDE2]">
+            <h1 className="mt-1 font-display text-3xl sm:text-4xl font-semibold tracking-[-0.02em] text-[#F2EDE2]">
               Console Preferences
             </h1>
           </div>

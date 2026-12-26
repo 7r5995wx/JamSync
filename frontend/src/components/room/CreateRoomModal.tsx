@@ -72,7 +72,7 @@ export function CreateRoomModal({ open, onClose, onCreated }: CreateRoomModalPro
               <LedIndicator tone="amber" size="xs" />
               <p className="hw-engraved">Session Bay · Room Patch</p>
             </div>
-            <h2 id="create-room-title" className="mt-1 font-display text-2xl text-[#F2EDE2]">
+            <h2 id="create-room-title" className="mt-1 font-display text-2xl font-semibold tracking-[-0.02em] text-[#F2EDE2]">
               Host a Listening Room
             </h2>
           </div>

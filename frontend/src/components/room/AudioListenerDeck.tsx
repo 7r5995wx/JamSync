@@ -151,7 +151,7 @@ export function AudioListenerDeck({
             />
             <span className="hw-engraved">Listener Stage</span>
           </div>
-          <h2 className="mt-1.5 font-display text-2xl sm:text-3xl text-[#F2EDE2]">
+          <h2 className="mt-1.5 font-display text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-[#F2EDE2]">
             {hasRemoteAudio
               ? sourceLabel || `${broadcasterName}’s Live Feed`
               : roomStatus === "ENDED"

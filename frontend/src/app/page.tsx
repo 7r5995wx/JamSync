@@ -142,7 +142,7 @@ export default function HomePage() {
                   <Radio className="h-3.5 w-3.5" />
                   LiveKit SFU WebRTC Audio Deck
                 </p>
-                <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl leading-[1.03] tracking-[-0.02em] text-[#F2EDE2]">
+                <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-semibold leading-[1.03] tracking-[-0.025em] text-[#F2EDE2]">
                   Listen Together. Vibe Together.
                 </h1>
                 <p className="max-w-xl text-sm sm:text-base text-[#A5AEB9] leading-relaxed">
@@ -279,7 +279,7 @@ export default function HomePage() {
                   <LedIndicator tone="amber" size="xs" />
                   <span className="hw-engraved">Operator Channels</span>
                 </div>
-                <h2 className="mt-0.5 font-display text-2xl sm:text-3xl text-[#F2EDE2]">
+                <h2 className="mt-0.5 font-display text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-[#F2EDE2]">
                   My Hosted Rooms
                 </h2>
               </div>
@@ -303,7 +303,7 @@ export default function HomePage() {
                   <LedIndicator tone={liveStreamCount > 0 ? "emerald" : "off"} size="xs" />
                   <span className="hw-engraved">Public Airwaves · Live Directory</span>
                 </div>
-                <h2 className="mt-0.5 font-display text-2xl sm:text-3xl text-[#F2EDE2]">
+                <h2 className="mt-0.5 font-display text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-[#F2EDE2]">
                   Live Listening Rooms
                 </h2>
               </div>
@@ -366,7 +366,7 @@ export default function HomePage() {
                 <Radio className="h-5 w-5" />
               </div>
               <div className="space-y-1.5">
-                <h3 className="font-display text-2xl text-[#F2EDE2]">
+                <h3 className="font-display text-2xl font-semibold tracking-[-0.02em] text-[#F2EDE2]">
                   {publicRooms.length === 0
                     ? "No public rooms on the air right now"
                     : "No channels match your filter"}
@@ -455,7 +455,7 @@ function RoomCard({ room, isOwner }: { room: RoomResponse; isOwner?: boolean }) 
       {/* Main Faceplate Body */}
       <div className="flex flex-1 flex-col justify-between gap-4 p-4 sm:p-5">
         <div>
-          <h3 className="font-display text-2xl leading-snug text-[#F2EDE2] line-clamp-2">
+          <h3 className="font-display text-xl font-semibold leading-snug tracking-[-0.015em] text-[#F2EDE2] line-clamp-2">
             {room.name}
           </h3>
           <div className="mt-1.5 flex items-center gap-2 text-xs text-[#9BA4AF]">

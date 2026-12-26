@@ -1,0 +1,4 @@
+Locally bundled fonts in this directory are licensed under the SIL Open Font License, Version 1.1 (OFL-1.1):
+
+- Space Grotesk (space-grotesk-latin.woff2): Copyright 2020 The Space Grotesk Project Authors (Florian Karsten).
+- IBM Plex Mono (ibm-plex-mono-*-latin.woff2): Copyright 2017 IBM Corp.

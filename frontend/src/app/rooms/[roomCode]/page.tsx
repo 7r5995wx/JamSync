@@ -737,7 +737,7 @@ export default function RoomStudioPage() {
                 </Badge>
               </div>
 
-              <h1 className="font-display text-3xl sm:text-4xl leading-tight text-[#F2EDE2] truncate">
+              <h1 className="font-display text-3xl sm:text-4xl font-semibold leading-tight tracking-[-0.02em] text-[#F2EDE2] truncate">
                 {room.name}
               </h1>
 

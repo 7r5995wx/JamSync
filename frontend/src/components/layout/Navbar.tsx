@@ -38,7 +38,7 @@ export function Navbar() {
           </span>
           <div className="flex flex-col leading-none">
             <div className="flex items-center gap-2">
-              <span className="font-display text-2xl tracking-[-0.01em] text-[#F2EDE2]">
+              <span className="font-display text-xl font-semibold tracking-[-0.02em] text-[#F2EDE2]">
                 JamSync
               </span>
               <LedIndicator tone="emerald" size="xs" />

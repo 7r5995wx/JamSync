@@ -32,7 +32,7 @@ export default function GlobalError({
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[5px] hw-well text-[#D95D4B]">
             <AlertTriangle className="h-5 w-5" />
           </div>
-          <h2 className="font-display text-3xl text-[#F2EDE2]">Signal interrupted</h2>
+          <h2 className="font-display text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-[#F2EDE2]">Signal interrupted</h2>
           <p className="text-sm text-[#9BA4AF] leading-relaxed">
             An unexpected interface fault occurred. Reset the console view to reinitialize the audio
             stage safely.
