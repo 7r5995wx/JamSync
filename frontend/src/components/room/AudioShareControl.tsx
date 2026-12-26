@@ -1,11 +1,26 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, ChevronDown, Laptop, MicOff, Radio, RefreshCw, Users, Volume2 } from "lucide-react";
+import {
+  Activity,
+  AlertTriangle,
+  ChevronDown,
+  Laptop,
+  MicOff,
+  Radio,
+  RefreshCw,
+  Users,
+  Volume2,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LedIndicator } from "@/components/ui/led-indicator";
 import { AudioVisualizer } from "@/components/room/AudioVisualizer";
-import { AudioCaptureError, JAMSYNC_AUDIO_TARGET_BITRATE_BPS } from "@/lib/livekit";
+import {
+  AudioCaptureError,
+  JAMSYNC_AUDIO_TARGET_BITRATE_BPS,
+  type PublishedAudioTelemetry,
+} from "@/lib/livekit";
 import type {
   AudioCaptureCapabilitiesResponse,
   BroadcastLifecycleStatus,
@@ -24,6 +39,7 @@ interface AudioShareControlProps {
   localStream: MediaStream | null;
   trackMuted: boolean;
   capabilities: AudioCaptureCapabilitiesResponse | null;
+  publishedTelemetry?: PublishedAudioTelemetry | null;
   externalError?: string | null;
   onStartShare: () => Promise<void>;
   onStopShare: () => Promise<void>;
@@ -41,6 +57,7 @@ export function AudioShareControl({
   localStream,
   trackMuted,
   capabilities,
+  publishedTelemetry,
   externalError,
   onStartShare,
   onStopShare,
@@ -83,6 +100,7 @@ export function AudioShareControl({
 
   const canStart = roomStatus !== "ENDED" && livekitState === "connected" && !busy;
   const isLive = broadcasting || broadcastStatus === "broadcasting";
+  const targetKbps = Math.round(JAMSYNC_AUDIO_TARGET_BITRATE_BPS / 1000);
 
   const connectionBadge = () => {
     switch (livekitState) {
@@ -102,28 +120,33 @@ export function AudioShareControl({
   const displayError =
     captureError?.message || externalError || (livekitState === "failed" ? livekitError : null);
 
+  const measuredKbps =
+    publishedTelemetry?.measuredBitrateBps != null
+      ? Math.round(publishedTelemetry.measuredBitrateBps / 1000)
+      : null;
+
   return (
-    <section className="rounded-[4px] border border-[#F2EFE7]/16 bg-[#22251F]">
-      {/* Console Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#F2EFE7]/12 px-5 py-5 sm:px-6">
+    <section className="rounded-[6px] hw-faceplate overflow-hidden">
+      {/* Brushed Top Console Plate */}
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.08] hw-brushed-strip px-5 py-4 sm:px-6">
         <div>
-          <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#A6AA9A]">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                isLive ? (trackMuted ? "bg-[#C87552]" : "bg-[#D8E36A]") : "bg-[#A6AA9A]/50"
-              }`}
+          <div className="flex items-center gap-2">
+            <LedIndicator
+              tone={isLive ? (trackMuted ? "amber" : "emerald") : "off"}
+              size="sm"
+              pulse={isLive && !trackMuted}
             />
-            <span>Host Broadcast Console</span>
+            <span className="hw-engraved">Host Broadcast Console</span>
           </div>
-          <h2 className="mt-1 font-display text-2xl sm:text-3xl text-[#F2EFE7]">
+          <h2 className="mt-1.5 font-display text-2xl sm:text-3xl text-[#F2EDE2]">
             {isLive
               ? trackMuted
                 ? "Broadcast Paused"
                 : "On Air — Sharing Tab Audio"
               : "Audio Transmission"}
           </h2>
-          <p className="mt-1 text-xs text-[#A6AA9A]">
-            Play music in another browser tab and route stereo audio straight to the room.
+          <p className="mt-1 text-xs text-[#9BA4AF]">
+            Capture audio from any active browser tab and encode stereo Opus up to {targetKbps} kbps.
           </p>
         </div>
 
@@ -144,22 +167,57 @@ export function AudioShareControl({
       </div>
 
       <div className="space-y-4 p-5 sm:p-6">
-        <AudioVisualizer mediaStream={localStream} active={isLive && !trackMuted} />
+        {/* Dual Stereo VU + Real Spectrum Metering */}
+        <AudioVisualizer
+          mediaStream={localStream}
+          active={isLive && !trackMuted}
+          label="Master Output Bus · L / R Metering"
+        />
 
-        {/* Transport Deck Strip */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-[3px] border border-[#F2EFE7]/12 bg-[#171916] p-4">
-          <div className="flex items-center gap-3 min-w-0">
+        {/* Real WebRTC Outbound Telemetry Bar */}
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="rounded-[4px] hw-well px-3 py-2">
+            <span className="hw-engraved block">Codec Profile</span>
+            <p className="mt-0.5 font-mono text-xs text-[#F2EDE2]">
+              {isLive && publishedTelemetry?.codecMimeType
+                ? publishedTelemetry.codecMimeType.replace("audio/", "").toUpperCase()
+                : "OPUS · RED OFF"}
+            </p>
+          </div>
+          <div className="rounded-[4px] hw-well px-3 py-2">
+            <span className="hw-engraved block">Channel Mode</span>
+            <p className="mt-0.5 font-mono text-xs text-[#7BD3DF]">
+              {isLive && publishedTelemetry?.channels === 1 ? "Mono 48 kHz" : "Stereo 48 kHz"}
+            </p>
+          </div>
+          <div className="rounded-[4px] hw-well px-3 py-2">
+            <span className="hw-engraved block">Target Ceiling</span>
+            <p className="mt-0.5 font-mono text-xs tabular-nums text-[#F0BC6B]">
+              {targetKbps} kbps
+            </p>
+          </div>
+          <div className="rounded-[4px] hw-well px-3 py-2">
+            <span className="hw-engraved block">Outbound Rate</span>
+            <p className="mt-0.5 font-mono text-xs tabular-nums text-[#5CE6A8]">
+              {isLive && measuredKbps !== null ? `${measuredKbps} kbps` : "Idle"}
+            </p>
+          </div>
+        </div>
+
+        {/* Transport Actuator Deck */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-[5px] hw-gunmetal p-4">
+          <div className="flex items-center gap-3.5 min-w-0">
             <div
-              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[3px] border ${
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[5px] border shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] ${
                 isLive
-                  ? "border-[#D8E36A] bg-[#D8E36A] text-[#171916]"
-                  : "border-[#F2EFE7]/15 bg-[#22251F] text-[#A6AA9A]"
+                  ? "border-[#DF9E42]/65 bg-gradient-to-b from-[#F0BC6B] to-[#C8882C] text-[#111315]"
+                  : "border-white/10 bg-[#0D1013] text-[#88929E]"
               }`}
             >
               <Volume2 className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-[#F2EFE7]">
+              <p className="truncate text-sm font-medium text-[#F2EDE2]">
                 {isLive
                   ? trackMuted
                     ? `Source muted: ${sourceLabel || "Browser Tab Audio"}`
@@ -168,7 +226,7 @@ export function AudioShareControl({
                     ? "Waiting for browser tab picker..."
                     : "Ready to capture browser tab audio"}
               </p>
-              <p className="font-mono text-[11px] text-[#A6AA9A]">
+              <p className="font-mono text-[11px] text-[#9BA4AF]">
                 {livekitState === "connected"
                   ? "LiveKit SFU ready · Chrome / Edge tab audio"
                   : livekitState === "reconnecting"
@@ -215,29 +273,27 @@ export function AudioShareControl({
           </div>
         </div>
 
-        {/* Standby Instructions */}
+        {/* Standby Routing Notes */}
         {!isLive && roomStatus !== "ENDED" && (
-          <div className="rounded-[3px] border border-[#F2EFE7]/12 bg-[#171916]/60 px-4 py-3 text-xs text-[#A6AA9A]">
-            <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2EFE7] mb-1.5">
-              Quick Routing Guide
-            </p>
+          <div className="rounded-[4px] hw-well px-4 py-3 text-xs text-[#9BA4AF]">
+            <p className="hw-engraved text-[#F2EDE2] mb-1.5">Signal Patch Checklist</p>
             <ol className="list-decimal list-inside space-y-1 text-xs leading-relaxed">
               <li>Open YouTube, Spotify Web, or any web player in a separate browser tab.</li>
               <li>
-                Select <strong className="text-[#F2EFE7]">Share Browser Tab Audio</strong>, choose
-                that tab, and check <strong className="text-[#F2EFE7]">Share tab audio</strong>.
+                Press <strong className="text-[#F0BC6B]">Share Browser Tab Audio</strong>, select
+                that tab, and enable <strong className="text-[#F2EDE2]">Share tab audio</strong>.
               </li>
               <li>
-                Desktop Chrome and Edge provide reliable tab audio; JamSync never falls back to your
-                microphone.
+                Desktop Chrome and Edge support clean stereo tab routing; microphones are never
+                captured automatically.
               </li>
             </ol>
           </div>
         )}
 
         {trackMuted && isLive && (
-          <div className="flex items-start gap-2.5 rounded-[3px] border border-[#C87552]/50 bg-[#C87552]/12 px-3.5 py-2.5 text-xs text-[#EEA687]">
-            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-[#C87552]" />
+          <div className="flex items-start gap-2.5 rounded-[4px] border border-[#DF9E42]/50 bg-[#1D160C] px-3.5 py-2.5 text-xs text-[#F0BC6B]">
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-[#DF9E42]" />
             <span>
               Your browser or OS paused the shared audio track. Listeners will resume hearing audio
               once playback continues.
@@ -248,26 +304,24 @@ export function AudioShareControl({
         {displayError && (
           <div
             role="alert"
-            className="space-y-1 rounded-[3px] border border-[#C87552]/60 bg-[#C87552]/14 px-3.5 py-2.5 text-xs text-[#F2EFE7]"
+            className="space-y-1 rounded-[4px] border border-[#D95D4B]/55 bg-[#1F100E] px-3.5 py-2.5 text-xs text-[#F5B0A6]"
           >
-            <p className="font-medium text-[#EEA687]">{displayError}</p>
-            {captureError?.guidance && <p className="text-[#A6AA9A]">{captureError.guidance}</p>}
+            <p className="font-medium">{displayError}</p>
+            {captureError?.guidance && <p className="text-[#9BA4AF]">{captureError.guidance}</p>}
           </div>
         )}
 
-        {/* Collapsible Browser Capture Spec Drawer */}
+        {/* Collapsible Browser Audio Capabilities Drawer */}
         {capabilities && (
-          <div className="border-t border-[#F2EFE7]/10 pt-3">
+          <div className="border-t border-white/[0.08] pt-3">
             <button
               type="button"
               onClick={() => setShowSpecs((v) => !v)}
-              aria-expanded={showSpecs}
-              className="flex w-full items-center justify-between text-left font-mono text-[11px] uppercase tracking-[0.08em] text-[#A6AA9A] hover:text-[#F2EFE7] cursor-pointer transition-colors"
+              className="flex w-full items-center justify-between font-mono text-[11px] uppercase tracking-[0.09em] text-[#9BA4AF] hover:text-[#F0BC6B] cursor-pointer"
             >
-              <span className="flex items-center gap-2">
-                <Laptop className="h-3.5 w-3.5 text-[#D8E36A]" />
-                Browser Audio Capabilities ({capabilities.recommendedCodec} ·{" "}
-                {Math.round(JAMSYNC_AUDIO_TARGET_BITRATE_BPS / 1000)} kbps)
+              <span className="inline-flex items-center gap-2">
+                <Activity className="h-3.5 w-3.5 text-[#52B6C4]" />
+                Browser Audio Capabilities · Opus Stereo (48kHz) · {targetKbps} kbps
               </span>
               <ChevronDown
                 className={`h-4 w-4 transition-transform ${showSpecs ? "rotate-180" : ""}`}
@@ -275,21 +329,19 @@ export function AudioShareControl({
             </button>
 
             {showSpecs && (
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
                 {capabilities.supportedSources.map((src) => (
-                  <div
-                    key={src.type}
-                    className="rounded-[3px] border border-[#F2EFE7]/10 bg-[#171916] p-3 text-xs"
-                  >
+                  <div key={src.type} className="rounded-[4px] hw-well p-3 space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-[#F2EFE7]">{src.displayName}</span>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#F2EDE2]">
+                        <Laptop className="h-3.5 w-3.5 text-[#DF9E42]" />
+                        {src.displayName}
+                      </span>
                       <Badge variant={src.availableInBrowser ? "emerald" : "slate"}>
-                        {src.availableInBrowser ? "Browser" : src.platform}
+                        {src.platform}
                       </Badge>
                     </div>
-                    <p className="mt-1.5 text-[11px] leading-relaxed text-[#A6AA9A]">
-                      {src.description}
-                    </p>
+                    <p className="text-[11px] text-[#9BA4AF] leading-relaxed">{src.description}</p>
                   </div>
                 ))}
               </div>

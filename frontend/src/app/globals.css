@@ -1,79 +1,161 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-display: var(--font-instrument-serif), ui-serif, Georgia, Cambria, serif;
-  --font-mono: var(--font-ibm-plex-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-display), ui-serif, Georgia, serif;
+  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
-@layer base {
-  :root {
-    --ink: #171916;
-    --charcoal: #22251f;
-    --charcoal-elevated: #2a2e26;
-    --paper: #f2efe7;
-    --lime: #d8e36a;
-    --terracotta: #c87552;
-    --muted: #a6aa9a;
-  }
-
-  html {
-    color-scheme: dark;
-    background-color: var(--ink);
-  }
-
-  body {
-    background-color: var(--ink);
-    color: var(--paper);
-    font-feature-settings: "rlig" 1, "calt" 1;
-  }
+:root {
+  --hw-bg-chassis: #101214;
+  --hw-surface-gunmetal: #191c20;
+  --hw-surface-faceplate: #22262b;
+  --hw-surface-panel: #1b1f24;
+  --hw-well: #0a0c0e;
+  --hw-text-primary: #f2ede2;
+  --hw-text-muted: #9ba4af;
+  --hw-text-engraved: #7c8590;
+  --hw-amber: #df9e42;
+  --hw-amber-bright: #f0bc6b;
+  --hw-emerald: #2ecc87;
+  --hw-cyan: #52b6c4;
+  --hw-crimson: #d95d4b;
 }
 
-/* Tactile console range slider */
-input[type="range"].lounge-slider {
+body {
+  background-color: var(--hw-bg-chassis);
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(223, 158, 66, 0.05), transparent 52%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.008) 0px,
+      rgba(255, 255, 255, 0.008) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+  color: var(--hw-text-primary);
+  font-feature-settings: "ss01" on, "cv02" on;
+}
+
+/* Brushed dark anodized aluminum chassis plate */
+.hw-faceplate {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 28%),
+    linear-gradient(160deg, #252a30 0%, #1d2126 54%, #181b20 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.65),
+    0 14px 34px rgba(0, 0, 0, 0.48);
+}
+
+/* Gunmetal secondary equipment housing */
+.hw-gunmetal {
+  background: linear-gradient(180deg, #1d2126 0%, #16191d 100%);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.55),
+    0 8px 22px rgba(0, 0, 0, 0.36);
+}
+
+/* Recessed OLED / VFD display well */
+.hw-well {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.018) 0%, transparent 18%),
+    #0a0c0e;
+  border: 1px solid #2b3139;
+  box-shadow:
+    inset 0 2px 7px rgba(0, 0, 0, 0.85),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.5),
+    0 1px 0 rgba(255, 255, 255, 0.045);
+}
+
+/* Fine brushed rack strip */
+.hw-brushed-strip {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.012) 0px,
+      rgba(255, 255, 255, 0.012) 1px,
+      rgba(0, 0, 0, 0.04) 1px,
+      rgba(0, 0, 0, 0.04) 2px
+    ),
+    linear-gradient(180deg, #272c33 0%, #1e2228 100%);
+}
+
+/* Engraved hardware stencil label */
+.hw-engraved {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #88929e;
+  text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.85);
+}
+
+/* Tactile metallic range fader (used for accessible fallback & modal sliders) */
+.lounge-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 4px;
-  background: rgba(242, 239, 231, 0.16);
-  border-radius: 1px;
-  cursor: pointer;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #090b0d 0%, #14181c 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.9);
+  outline: none;
 }
 
-input[type="range"].lounge-slider::-webkit-slider-thumb {
+.lounge-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 18px;
-  border-radius: 2px;
-  background: #d8e36a;
-  border: 1px solid #171916;
+  width: 16px;
+  height: 22px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #e7c078 0%, #df9e42 48%, #b37825 100%);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 2px 5px rgba(0, 0, 0, 0.7);
   cursor: pointer;
 }
 
-input[type="range"].lounge-slider::-moz-range-thumb {
-  width: 14px;
-  height: 18px;
-  border-radius: 2px;
-  background: #d8e36a;
-  border: 1px solid #171916;
+.lounge-slider::-moz-range-thumb {
+  width: 16px;
+  height: 22px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #e7c078 0%, #df9e42 48%, #b37825 100%);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.7);
   cursor: pointer;
 }
 
-/* Subtle editorial scrollbars inside feeds & rosters */
 .lounge-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 .lounge-scroll::-webkit-scrollbar-track {
-  background: transparent;
+  background: #0d1013;
 }
 
 .lounge-scroll::-webkit-scrollbar-thumb {
-  background: rgba(166, 170, 154, 0.25);
-  border-radius: 2px;
+  background: rgba(155, 164, 175, 0.25);
+  border-radius: 3px;
 }
 
 .lounge-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(166, 170, 154, 0.45);
+  background: rgba(223, 158, 66, 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

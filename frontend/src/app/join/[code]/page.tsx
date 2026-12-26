@@ -1,148 +1,241 @@
 "use client";
 
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Headphones, Users } from "lucide-react";
-import { Navbar } from "@/components/layout/Navbar";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { formatClientError, getStoredIdentity, jamSyncApi } from "@/lib/api";
+import { ArrowLeft, Globe, Headphones, Lock, Users } from "lucide-react";
+import { jamSyncApi, formatClientError, getStoredIdentity } from "@/lib/api";
 import type { RoomResponse } from "@/types/jamsync";
+import { Navbar } from "@/components/layout/Navbar";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { LedIndicator } from "@/components/ui/led-indicator";
 
-export default function JoinRoomPage() {
+export default function JoinByCodePage() {
   const params = useParams<{ code: string }>();
   const router = useRouter();
-  const codeOrToken = decodeURIComponent(params.code || "");
-  const isRoomCode = /^JAM-[A-Z0-9]{4,12}$/i.test(codeOrToken);
+  const code = decodeURIComponent(params.code || "");
+  const isInvitationToken = code.length > 12;
 
-  const [roomPreview, setRoomPreview] = useState<RoomResponse | null>(null);
+  const [room, setRoom] = useState<RoomResponse | null>(null);
   const [displayName, setDisplayName] = useState("");
-  const [loadingPreview, setLoadingPreview] = useState(true);
+  const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [identity, setIdentity] = useState<ReturnType<typeof getStoredIdentity>>(null);
 
   useEffect(() => {
-    const identity = getStoredIdentity();
-    if (identity?.username) {
-      setDisplayName(identity.username);
-    }
+    setIdentity(getStoredIdentity());
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
 
     const loadPreview = async () => {
-      setLoadingPreview(true);
       try {
-        if (isRoomCode) {
-          const detail = await jamSyncApi.getRoom(codeOrToken.toUpperCase());
-          setRoomPreview(detail.room);
-        } else {
-          const room = await jamSyncApi.resolveInvitation(codeOrToken);
-          setRoomPreview(room);
-        }
+        const preview = isInvitationToken
+          ? await jamSyncApi.resolveInvitation(code)
+          : (await jamSyncApi.getRoom(code.toUpperCase())).room;
+        if (!cancelled) setRoom(preview);
       } catch (err) {
-        setError(formatClientError(err, "Could not load listening party"));
+        if (!cancelled) setError(formatClientError(err, "Unable to locate this listening room."));
       } finally {
-        setLoadingPreview(false);
+        if (!cancelled) setLoading(false);
       }
     };
+
     void loadPreview();
-  }, [codeOrToken, isRoomCode]);
+    return () => {
+      cancelled = true;
+    };
+  }, [code, isInvitationToken]);
 
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    if (!identity && !displayName.trim()) {
+      setError("Enter a listener name to enter the room.");
+      return;
+    }
     setJoining(true);
+    setError(null);
     try {
       const joined = await jamSyncApi.joinRoom({
-        ...(isRoomCode ? { roomCode: codeOrToken.toUpperCase() } : { invitationToken: codeOrToken }),
-        displayName: displayName.trim() || undefined,
+        ...(isInvitationToken
+          ? { invitationToken: code }
+          : { roomCode: room?.roomCode || code.toUpperCase() }),
+        ...(!identity && displayName.trim() ? { displayName: displayName.trim() } : {}),
       });
       router.push(`/rooms/${joined.room.room.roomCode}`);
     } catch (err) {
-      setError(formatClientError(err, "Could not join room"));
-    } finally {
+      setError(formatClientError(err, "Could not join listening room."));
       setJoining(false);
     }
   };
 
+  const canEnter = Boolean(room && room.status !== "ENDED" && !room.locked);
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#171916] text-[#F2EFE7]">
+    <div className="min-h-screen flex flex-col bg-[#101214] text-[#F2EDE2]">
       <Navbar />
-      <main className="flex flex-1 items-center justify-center px-4 py-12">
-        {/* Warm Paper Guest Entry Pass */}
-        <div className="w-full max-w-md rounded-[4px] border border-[#171916] bg-[#F2EFE7] text-[#171916]">
-          <div className="border-b border-[#171916]/15 px-6 py-6">
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-[#C87552]">
-                Guest Listening Pass
+
+      <main className="mx-auto flex w-full max-w-lg flex-1 items-center px-4 py-12">
+        <Card surface="faceplate" className="w-full overflow-hidden">
+          <div className="flex items-center justify-between border-b border-white/[0.08] hw-brushed-strip px-6 py-3">
+            <div className="flex items-center gap-2">
+              <LedIndicator
+                tone={room?.broadcasting ? "emerald" : room ? "amber" : "off"}
+                size="xs"
+                pulse={Boolean(room?.broadcasting)}
+              />
+              <span className="hw-engraved">
+                {isInvitationToken ? "Private Invite Patch" : "Room Channel Pre-Check"}
               </span>
-              <Headphones className="h-4 w-4 text-[#171916]" />
             </div>
-            <h1 className="mt-2 font-display text-3xl leading-tight text-[#171916]">
-              {loadingPreview
-                ? "Checking Room Signal..."
-                : roomPreview
-                  ? roomPreview.name
-                  : "Enter Listening Room"}
-            </h1>
-            <p className="mt-1 text-xs text-[#171916]/75">
-              {roomPreview
-                ? `Hosted by ${roomPreview.hostUsername} · ${roomPreview.roomCode}`
-                : "Choose the display name listeners will see in the room."}
-            </p>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.1em] text-[#9BA4AF] hover:text-[#F0BC6B]"
+            >
+              <ArrowLeft className="h-3 w-3" />
+              Directory
+            </Link>
           </div>
 
-          <div className="space-y-5 p-6">
-            {roomPreview && (
-              <div className="flex items-center justify-between rounded-[3px] border border-[#171916]/15 bg-[#171916]/[0.04] px-3.5 py-2.5 text-xs">
-                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-[#171916]">
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      roomPreview.status === "ACTIVE" ? "bg-[#171916]" : "bg-[#C87552]"
-                    }`}
-                  />
-                  {roomPreview.status}
-                </span>
-                <span className="flex items-center gap-1.5 font-mono text-xs text-[#171916]/80">
-                  <Users className="h-3.5 w-3.5" />
-                  {roomPreview.activeParticipantCount}/{roomPreview.maxParticipants} listening
-                </span>
+          <CardHeader className="pb-4">
+            {loading ? (
+              <div className="space-y-3">
+                <div className="h-4 w-28 rounded-[3px] hw-well animate-pulse" />
+                <div className="h-8 w-3/4 rounded-[3px] hw-well animate-pulse" />
               </div>
+            ) : room ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge
+                    variant={
+                      room.status === "ACTIVE"
+                        ? "emerald"
+                        : room.status === "ENDED"
+                          ? "rose"
+                          : "amber"
+                    }
+                  >
+                    {room.status}
+                  </Badge>
+                  <Badge variant="slate">
+                    {room.visibility === "PUBLIC" ? (
+                      <Globe className="h-3 w-3" />
+                    ) : (
+                      <Lock className="h-3 w-3" />
+                    )}
+                    {room.visibility}
+                  </Badge>
+                  {room.locked && <Badge variant="rose">Locked</Badge>}
+                  <Badge variant="slate">
+                    <Users className="h-3 w-3" />
+                    {room.activeParticipantCount}/{room.maxParticipants}
+                  </Badge>
+                </div>
+
+                <CardTitle className="text-3xl leading-tight">{room.name}</CardTitle>
+                <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-[#9BA4AF]">
+                  <span>Host: {room.hostUsername}</span>
+                  <span>·</span>
+                  <span className="text-[#F0BC6B]">CH #{room.roomCode}</span>
+                </div>
+              </div>
+            ) : (
+              <CardTitle className="text-2xl">Channel Unavailable</CardTitle>
+            )}
+          </CardHeader>
+
+          <CardContent className="space-y-5">
+            {!loading && room && (
+              <form onSubmit={handleJoin} className="space-y-4">
+                {identity ? (
+                  <div className="rounded-[4px] hw-well px-4 py-3 text-xs text-[#9BA4AF]">
+                    <span className="hw-engraved block mb-1">Active Operator</span>
+                    Entering room as{" "}
+                    <strong className="text-[#F2EDE2] font-medium">{identity.username}</strong>
+                    {identity.guest ? " (Guest Pass)" : ""}.
+                  </div>
+                ) : (
+                  <div>
+                    <label htmlFor="guest-display-name" className="hw-engraved block mb-2">
+                      Guest Listener Name
+                    </label>
+                    <Input
+                      id="guest-display-name"
+                      type="text"
+                      maxLength={40}
+                      placeholder="How should the room know you?"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      autoFocus
+                    />
+                  </div>
+                )}
+
+                {room.status === "ENDED" && (
+                  <div
+                    role="alert"
+                    className="rounded-[4px] border border-[#D95D4B]/55 bg-[#1F100E] px-3.5 py-2.5 text-xs text-[#F5B0A6]"
+                  >
+                    This listening party has already ended.
+                  </div>
+                )}
+
+                {room.locked && room.status !== "ENDED" && (
+                  <div
+                    role="alert"
+                    className="rounded-[4px] border border-[#DF9E42]/55 bg-[#1D160C] px-3.5 py-2.5 text-xs text-[#F0BC6B]"
+                  >
+                    The host has locked new listener entry for this room.
+                  </div>
+                )}
+
+                {error && (
+                  <div
+                    role="alert"
+                    className="rounded-[4px] border border-[#D95D4B]/55 bg-[#1F100E] px-3.5 py-2.5 text-xs text-[#F5B0A6]"
+                  >
+                    {error}
+                  </div>
+                )}
+
+                <Button
+                  type="submit"
+                  size="lg"
+                  disabled={!canEnter || joining}
+                  className="w-full"
+                >
+                  <Headphones className="h-4 w-4" />
+                  {joining ? "Patching In..." : "Enter Listening Room"}
+                </Button>
+              </form>
             )}
 
-            <form onSubmit={handleJoin} className="space-y-4">
-              <div>
-                <label
-                  htmlFor="join-display-name"
-                  className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.08em] text-[#171916]/75"
-                >
-                  Display Name
-                </label>
-                <Input
-                  id="join-display-name"
-                  required
-                  minLength={2}
-                  maxLength={60}
-                  placeholder="How should the room know you?"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  className="border-[#171916]/25 bg-white text-[#171916] placeholder:text-[#171916]/45 focus-visible:border-[#171916]"
-                />
+            {!loading && !room && (
+              <div className="space-y-4">
+                {error && (
+                  <div
+                    role="alert"
+                    className="rounded-[4px] border border-[#D95D4B]/55 bg-[#1F100E] px-3.5 py-2.5 text-xs text-[#F5B0A6]"
+                  >
+                    {error}
+                  </div>
+                )}
+                <Link href="/" className="block">
+                  <Button variant="outline" className="w-full">
+                    Return to Room Directory
+                  </Button>
+                </Link>
               </div>
-
-              {error && (
-                <p
-                  role="alert"
-                  className="rounded-[3px] border border-[#C87552] bg-[#C87552]/15 px-3 py-2 text-xs text-[#7D3A1F] font-medium"
-                >
-                  {error}
-                </p>
-              )}
-
-              <Button type="submit" variant="ink" className="w-full" disabled={joining}>
-                {joining ? "Entering Room..." : "Enter Listening Room"}
-              </Button>
-            </form>
-          </div>
-        </div>
+            )}
+          </CardContent>
+        </Card>
       </main>
     </div>
   );

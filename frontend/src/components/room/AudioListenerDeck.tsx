@@ -1,30 +1,34 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Headphones, Play, RefreshCw, Volume2, VolumeX } from "lucide-react";
+import { Headphones, Play, RefreshCw, Volume2, VolumeX, Waves } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LedIndicator } from "@/components/ui/led-indicator";
+import { RotaryKnob } from "@/components/ui/rotary-knob";
 import { AudioVisualizer } from "@/components/room/AudioVisualizer";
+import { attachRemoteStreamToAudio } from "@/lib/audioPlayback";
+import type { SubscribedAudioTelemetry } from "@/lib/livekit";
 import {
-  attachRemoteStreamToAudio,
-  detachAudioElement,
-  syncAudioElementSettings,
-  unlockAudioPlayback,
-} from "@/lib/audioPlayback";
+  formatGainReadout,
+  getPreferredListenerVolume,
+  setPreferredListenerVolume,
+} from "@/lib/preferences";
 import type { RealtimeConnectionState, RoomStatus } from "@/types/jamsync";
 
 interface AudioListenerDeckProps {
   roomStatus: RoomStatus;
   broadcasting: boolean;
-  broadcasterName?: string | null;
+  broadcasterName: string;
   sourceLabel?: string | null;
   remoteStream: MediaStream | null;
   remoteMuted: boolean;
   canPlaybackAudio: boolean;
   livekitState: RealtimeConnectionState;
   livekitError?: string | null;
-  hostReconnecting?: boolean;
-  hostStoppedSharing?: boolean;
+  hostReconnecting: boolean;
+  hostStoppedSharing: boolean;
+  subscribedTelemetry?: SubscribedAudioTelemetry | null;
   onResumePlayback: () => Promise<void>;
   onReconnectMedia: () => Promise<void>;
 }
@@ -39,8 +43,9 @@ export function AudioListenerDeck({
   canPlaybackAudio,
   livekitState,
   livekitError,
-  hostReconnecting = false,
-  hostStoppedSharing = false,
+  hostReconnecting,
+  hostStoppedSharing,
+  subscribedTelemetry,
   onResumePlayback,
   onReconnectMedia,
 }: AudioListenerDeckProps) {
@@ -48,214 +53,279 @@ export function AudioListenerDeck({
   const [volume, setVolume] = useState(0.85);
   const [muted, setMuted] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
-  const latestSettingsRef = useRef({ volume, muted });
-  latestSettingsRef.current = { volume, muted };
 
-  // Attach/detach the single persistent <audio> element cleanly whenever remoteStream changes
   useEffect(() => {
-    const audioEl = audioRef.current;
-    if (!audioEl) return;
+    setVolume(getPreferredListenerVolume());
+  }, []);
 
+  useEffect(() => {
     let cancelled = false;
-    void attachRemoteStreamToAudio(audioEl, remoteStream, latestSettingsRef.current).then(
-      ({ autoplayBlocked: blocked }) => {
-        if (!cancelled) {
-          setAutoplayBlocked(blocked);
-        }
+    const el = audioRef.current;
+    if (!el) return;
+
+    void attachRemoteStreamToAudio(el, remoteStream, { volume, muted }).then((result) => {
+      if (!cancelled) {
+        setAutoplayBlocked(result.autoplayBlocked);
       }
-    );
+    });
 
     return () => {
       cancelled = true;
-      detachAudioElement(audioEl);
     };
   }, [remoteStream]);
 
-  // Keep volume & mute synchronized without recreating srcObject
   useEffect(() => {
-    if (audioRef.current) {
-      syncAudioElementSettings(audioRef.current, { volume, muted });
-    }
+    const el = audioRef.current;
+    if (!el) return;
+    el.volume = muted ? 0 : volume;
+    el.muted = muted;
   }, [volume, muted]);
 
-  const handleClickToStartListening = async () => {
-    const { autoplayBlocked: blocked } = await unlockAudioPlayback(
-      audioRef.current,
-      onResumePlayback,
-      { volume, muted }
-    );
-    setAutoplayBlocked(blocked);
+  const handleVolumeUpdate = (nextVol: number) => {
+    const saved = setPreferredListenerVolume(nextVol);
+    setVolume(saved);
+    if (saved > 0 && muted) {
+      setMuted(false);
+    }
   };
 
-  const showClickToListen = Boolean(remoteStream) && (autoplayBlocked || !canPlaybackAudio);
-  const isBuffering = broadcasting && !remoteStream && livekitState === "connected";
-  const isTrackInterrupted = broadcasting && Boolean(remoteStream) && remoteMuted;
-  const isActivelyPlaying = Boolean(remoteStream) && !remoteMuted && !showClickToListen;
+  const handleUnlockAudio = async () => {
+    await onResumePlayback();
+    const el = audioRef.current;
+    if (el) {
+      try {
+        await el.play();
+        setAutoplayBlocked(false);
+      } catch {
+        setAutoplayBlocked(true);
+      }
+    }
+  };
 
-  const renderStatusBadge = () => {
+  const hasRemoteAudio = Boolean(remoteStream && remoteStream.getAudioTracks().length > 0);
+  const needsAutoplayGesture =
+    autoplayBlocked || (!canPlaybackAudio && (hasRemoteAudio || broadcasting));
+  const isActivelyStreaming =
+    hasRemoteAudio && !remoteMuted && !needsAutoplayGesture && roomStatus !== "ENDED";
+  const effectiveVolume = muted ? 0 : volume;
+  const gainReadout = formatGainReadout(effectiveVolume);
+
+  const deckStatus = () => {
     if (roomStatus === "ENDED") return <Badge variant="rose">Party Ended</Badge>;
     if (livekitState === "failed") return <Badge variant="rose">Connection Failed</Badge>;
     if (livekitState === "connecting") return <Badge variant="amber">Connecting</Badge>;
     if (livekitState === "reconnecting" || hostReconnecting) {
       return <Badge variant="amber">Reconnecting</Badge>;
     }
-    if (livekitState === "disconnected") return <Badge variant="rose">Connection Failed</Badge>;
-    if (showClickToListen) return <Badge variant="paper">Click to Listen</Badge>;
-    if (isTrackInterrupted) return <Badge variant="amber">Paused by Host</Badge>;
-    if (remoteStream && broadcasting) return <Badge variant="emerald">Streaming Live</Badge>;
-    if (isBuffering) return <Badge variant="amber">Tuning Stream</Badge>;
+    if (needsAutoplayGesture) return <Badge variant="amber">Click to Listen</Badge>;
+    if (hasRemoteAudio && remoteMuted) return <Badge variant="amber">Paused by Host</Badge>;
+    if (hasRemoteAudio) return <Badge variant="emerald">Streaming Live</Badge>;
+    if (broadcasting) return <Badge variant="amber">Tuning Stream</Badge>;
     if (hostStoppedSharing) return <Badge variant="slate">Host Stopped</Badge>;
     return <Badge variant="slate">Standby</Badge>;
   };
 
-  return (
-    <section className="rounded-[4px] border border-[#F2EFE7]/16 bg-[#22251F]">
-      {/* Single persistent audio element for the active room stream */}
-      <audio ref={audioRef} autoPlay playsInline />
+  const rxKbps =
+    subscribedTelemetry?.rxBitrateBps != null
+      ? Math.round(subscribedTelemetry.rxBitrateBps / 1000)
+      : null;
 
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#F2EFE7]/12 px-5 py-5 sm:px-6">
+  return (
+    <section className="rounded-[6px] hw-faceplate overflow-hidden">
+      <audio ref={audioRef} autoPlay playsInline className="hidden" />
+
+      {/* Top Receiver Panel Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.08] hw-brushed-strip px-5 py-4 sm:px-6">
         <div>
-          <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#A6AA9A]">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                isActivelyPlaying ? "bg-[#D8E36A]" : "bg-[#A6AA9A]/50"
-              }`}
+          <div className="flex items-center gap-2">
+            <LedIndicator
+              tone={
+                isActivelyStreaming
+                  ? "emerald"
+                  : needsAutoplayGesture || livekitState === "reconnecting"
+                    ? "amber"
+                    : "off"
+              }
+              size="sm"
+              pulse={isActivelyStreaming}
             />
-            <span>Listener Stage</span>
+            <span className="hw-engraved">Listener Stage</span>
           </div>
-          <h2 className="mt-1 flex items-center gap-2.5 font-display text-2xl sm:text-3xl text-[#F2EFE7]">
-            <Headphones
-              className={`h-5 w-5 shrink-0 ${
-                isActivelyPlaying ? "text-[#D8E36A]" : "text-[#A6AA9A]"
-              }`}
-            />
-            {roomStatus === "ENDED"
-              ? "Session Closed"
-              : broadcasting
-                ? sourceLabel || `${broadcasterName || "Host"}’s Tab Audio`
-                : "Listening Deck"}
+          <h2 className="mt-1.5 font-display text-2xl sm:text-3xl text-[#F2EDE2]">
+            {hasRemoteAudio
+              ? sourceLabel || `${broadcasterName}’s Live Feed`
+              : roomStatus === "ENDED"
+                ? "Listening Party Ended"
+                : "Awaiting Host Stream"}
           </h2>
-          <p className="mt-1 text-xs text-[#A6AA9A]">
-            {roomStatus === "ENDED"
-              ? "This listening party has ended."
-              : broadcasting
-                ? `Receiving real-time browser tab audio from ${broadcasterName || "Host"}.`
-                : hostStoppedSharing
-                  ? `${broadcasterName || "Host"} stopped sharing audio.`
-                  : "Waiting for host to start sharing browser tab audio."}
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.09em] text-[#9BA4AF]">
+            WebRTC SFU Receiver · Read-Only Listener
           </p>
         </div>
 
-        {renderStatusBadge()}
+        <div className="flex items-center gap-2">{deckStatus()}</div>
       </div>
 
       <div className="space-y-4 p-5 sm:p-6">
-        <AudioVisualizer mediaStream={remoteStream} active={isActivelyPlaying} />
+        {/* Stereo Receiver Metering */}
+        <AudioVisualizer
+          mediaStream={remoteStream}
+          active={isActivelyStreaming}
+          label="Receiver Output Bus · L / R Metering"
+        />
 
-        {/* High-Contrast Warm Paper Autoplay Gate */}
-        {showClickToListen && (
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-[3px] border border-[#171916] bg-[#F2EFE7] px-4 py-3.5 text-[#171916]">
-            <div>
-              <p className="text-sm font-semibold text-[#171916]">
-                Playback blocked by browser autoplay policy
-              </p>
-              <p className="text-xs text-[#171916]/75">
-                Click once to unlock real-time room audio output.
-              </p>
+        {/* Autoplay Gesture Prompt Banner */}
+        {needsAutoplayGesture && roomStatus !== "ENDED" && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[5px] border border-[#DF9E42]/65 bg-gradient-to-b from-[#2A1F10] to-[#19130A] p-4 shadow-[0_6px_18px_rgba(0,0,0,0.45)]">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[4px] bg-[#DF9E42] text-[#111315]">
+                <Waves className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-[#F2EDE2]">
+                  Audio stream is live — enable playback
+                </p>
+                <p className="text-xs text-[#E4C690]">
+                  Playback blocked by browser autoplay policy until activated once.
+                </p>
+              </div>
             </div>
-            <Button variant="ink" size="sm" onClick={handleClickToStartListening}>
+            <Button variant="default" size="sm" onClick={handleUnlockAudio}>
               <Play className="h-3.5 w-3.5" />
               Enable Audio Playback
             </Button>
           </div>
         )}
 
-        {hostReconnecting && (
-          <div className="flex items-center gap-2 rounded-[3px] border border-[#C87552]/45 bg-[#C87552]/12 px-3.5 py-2.5 text-xs text-[#EEA687]">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-[#C87552]" />
-            Host connection is reconnecting. Waiting for automatic recovery...
-          </div>
-        )}
+        {/* Rotary Master Volume + Receiver Controls Deck */}
+        <div className="rounded-[5px] hw-gunmetal p-4 sm:p-5">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+            {/* Signal Status Summary */}
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[5px] border ${
+                  isActivelyStreaming
+                    ? "border-[#2ECC87]/60 bg-[#0F241A] text-[#5CE6A8]"
+                    : "border-white/10 bg-[#0D1013] text-[#88929E]"
+                }`}
+              >
+                <Headphones className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <p className="text-sm font-medium text-[#F2EDE2] truncate">
+                  {livekitState === "connecting"
+                    ? "Connecting receiver session..."
+                    : hasRemoteAudio
+                      ? remoteMuted
+                        ? `${broadcasterName} paused source audio`
+                        : "Receiving real-time browser tab audio"
+                      : hostStoppedSharing
+                        ? "Host stopped sharing audio — listening for resume"
+                        : `Tuned to ${broadcasterName} — stream starts automatically`}
+                </p>
 
-        {isTrackInterrupted && (
-          <div className="flex items-center gap-2 rounded-[3px] border border-[#C87552]/45 bg-[#C87552]/12 px-3.5 py-2.5 text-xs text-[#EEA687]">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-[#C87552]" />
-            The host paused or muted their shared tab audio. Playback resumes automatically when audio returns.
-          </div>
-        )}
-
-        {(livekitState === "failed" || livekitState === "disconnected") &&
-          roomStatus !== "ENDED" && (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[#C87552]/55 bg-[#C87552]/14 px-3.5 py-2.5 text-xs text-[#F2EFE7]"
-            >
-              <span className="text-[#EEA687]">
-                {livekitError || "LiveKit audio connection failed."}
-              </span>
-              <Button variant="secondary" size="sm" onClick={onReconnectMedia}>
-                <RefreshCw className="h-3.5 w-3.5" />
-                Reconnect Audio
-              </Button>
+                {/* Live Receiver Telemetry Strip */}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] uppercase tracking-[0.09em] text-[#88929E]">
+                  <span className="text-[#7BD3DF]">
+                    RX: {rxKbps !== null ? `${rxKbps} kbps` : "Standby"}
+                  </span>
+                  <span>·</span>
+                  <span>
+                    Jitter Buf:{" "}
+                    {subscribedTelemetry?.avgJitterBufferDelayMs != null
+                      ? `${subscribedTelemetry.avgJitterBufferDelayMs} ms`
+                      : "25 ms target"}
+                  </span>
+                  {subscribedTelemetry?.rttMs != null && (
+                    <>
+                      <span>·</span>
+                      <span>RTT: {Math.round(subscribedTelemetry.rttMs)} ms</span>
+                    </>
+                  )}
+                </div>
+              </div>
             </div>
-          )}
 
-        {/* Listener Output Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[3px] border border-[#F2EFE7]/12 bg-[#171916] px-4 py-3.5">
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-[#F2EFE7]">
-              {broadcasting
-                ? isBuffering
-                  ? "Connecting to host audio track..."
-                  : sourceLabel || "Host Browser Tab Audio"
-                : hostStoppedSharing
-                  ? "Host stopped sharing"
-                  : "Waiting for host"}
-            </p>
-            <p className="font-mono text-[11px] text-[#A6AA9A]">
-              {livekitState === "connected"
-                ? "WebRTC SFU receiver · Read-only listener"
-                : livekitState === "reconnecting"
-                  ? "Reconnecting to LiveKit SFU..."
-                  : livekitState === "failed" || livekitState === "disconnected"
-                    ? "Connection failed — click Reconnect Audio"
-                    : "Connecting to LiveKit audio channel..."}
-            </p>
-          </div>
+            {/* Tactile Rotary Output Gain + Synced Accessible Fader */}
+            <div className="flex flex-wrap items-center justify-between md:justify-end gap-5 rounded-[5px] hw-well px-4 py-3">
+              <RotaryKnob
+                value={effectiveVolume}
+                onChange={handleVolumeUpdate}
+                min={0}
+                max={1}
+                step={0.02}
+                defaultValue={0.85}
+                size="md"
+                accent={muted ? "amber" : "emerald"}
+                label="Master Gain"
+                readout={muted ? "MUTED" : `${gainReadout.percentLabel} · ${gainReadout.dbLabel}`}
+              />
 
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setMuted((m) => !m)}
-              className="rounded-[3px] border border-[#F2EFE7]/12 p-2 text-[#A6AA9A] hover:border-[#F2EFE7]/30 hover:text-[#F2EFE7] cursor-pointer transition-colors"
-              title={muted ? "Unmute" : "Mute"}
-              aria-label={muted ? "Unmute listener audio" : "Mute listener audio"}
-            >
-              {muted || volume === 0 ? (
-                <VolumeX className="h-4 w-4 text-[#C87552]" />
-              ) : (
-                <Volume2 className="h-4 w-4 text-[#D8E36A]" />
-              )}
-            </button>
+              <div className="flex flex-col gap-2.5 min-w-[155px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="hw-engraved">Trim Fader</span>
+                  <button
+                    type="button"
+                    onClick={() => setMuted((m) => !m)}
+                    title={muted ? "Unmute" : "Mute"}
+                    aria-label={muted ? "Unmute listener output" : "Mute listener output"}
+                    className={`inline-flex items-center gap-1.5 rounded-[3px] border px-2 py-1 font-mono text-[10px] uppercase tracking-[0.08em] cursor-pointer transition-colors ${
+                      muted
+                        ? "border-[#D95D4B]/60 bg-[#25120F] text-[#F18D7E]"
+                        : "border-white/15 bg-[#1B1F24] text-[#D7D2C6] hover:border-[#DF9E42]/50"
+                    }`}
+                  >
+                    {muted || volume === 0 ? (
+                      <>
+                        <VolumeX className="h-3.5 w-3.5" />
+                        <span>Muted</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="h-3.5 w-3.5 text-[#5CE6A8]" />
+                        <span>Active</span>
+                      </>
+                    )}
+                  </button>
+                </div>
 
-            <input
-              type="range"
-              aria-label="Listener volume"
-              min={0}
-              max={1}
-              step={0.02}
-              value={muted ? 0 : volume}
-              onChange={(e) => {
-                setMuted(false);
-                setVolume(Number(e.target.value));
-              }}
-              className="lounge-slider w-28"
-            />
-            <span className="w-8 text-right font-mono text-[11px] text-[#A6AA9A]">
-              {muted ? "0%" : `${Math.round(volume * 100)}%`}
-            </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={effectiveVolume}
+                  onChange={(e) => handleVolumeUpdate(Number(e.target.value))}
+                  aria-label="Listener volume"
+                  className="lounge-slider w-full cursor-pointer"
+                />
+
+                {(livekitState === "disconnected" || livekitState === "failed") &&
+                  roomStatus !== "ENDED" && (
+                    <Button variant="outline" size="sm" onClick={onReconnectMedia}>
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Reconnect Audio
+                    </Button>
+                  )}
+              </div>
+            </div>
           </div>
         </div>
+
+        {hostReconnecting && roomStatus !== "ENDED" && (
+          <div className="rounded-[4px] border border-[#DF9E42]/45 bg-[#1D160C] px-3.5 py-2 text-xs text-[#F0BC6B]">
+            Host connection interrupted — awaiting stream recovery.
+          </div>
+        )}
+
+        {livekitState === "failed" && livekitError && (
+          <div
+            role="alert"
+            className="rounded-[4px] border border-[#D95D4B]/55 bg-[#1F100E] px-3.5 py-2 text-xs text-[#F5B0A6]"
+          >
+            {livekitError}
+          </div>
+        )}
       </div>
     </section>
   );

@@ -12,6 +12,7 @@ import type {
   RoomResponse,
   RoomVisibility,
   StreamingTokenResponse,
+  UserProfile,
 } from "@/types/jamsync";
 
 import type { FieldErrors } from "./validation";
@@ -160,6 +161,13 @@ export function clearAuthSession(): void {
   localStorage.removeItem(IDENTITY_STORAGE_KEY);
 }
 
+export function updateStoredIdentity(patch: Partial<CurrentIdentity>): void {
+  if (typeof window === "undefined") return;
+  const current = getStoredIdentity();
+  if (!current) return;
+  localStorage.setItem(IDENTITY_STORAGE_KEY, JSON.stringify({ ...current, ...patch }));
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(init.headers);
@@ -244,6 +252,20 @@ export const jamSyncApi = {
   },
 
   getMe: () => request<CurrentIdentity>("/api/v1/auth/me"),
+
+  getProfile: () => request<UserProfile>("/api/v1/users/me"),
+
+  updateProfile: async (payload: { username?: string; avatarUrl?: string }): Promise<UserProfile> => {
+    const updated = await request<UserProfile>("/api/v1/users/me", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+    updateStoredIdentity({
+      username: updated.username,
+      avatarUrl: updated.avatarUrl ?? null,
+    });
+    return updated;
+  },
 
   listPublicRooms: () => request<RoomResponse[]>("/api/v1/rooms/public"),
 

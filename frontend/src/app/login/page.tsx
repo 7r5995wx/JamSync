@@ -3,107 +3,113 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { KeyRound, Radio } from "lucide-react";
+import { jamSyncApi, formatClientError } from "@/lib/api";
 import { Navbar } from "@/components/layout/Navbar";
-import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { jamSyncApi } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { LedIndicator } from "@/components/ui/led-indicator";
 
 export default function LoginPage() {
   const router = useRouter();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!identifier.trim() || !password) {
+      setError("Enter both your username/email and password.");
+      return;
+    }
+    setSubmitting(true);
     setError(null);
-    setLoading(true);
     try {
-      await jamSyncApi.login(identifier, password);
+      await jamSyncApi.login(identifier.trim(), password);
       router.push("/");
-      router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign in failed");
+      setError(formatClientError(err, "Sign in failed. Check your credentials."));
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#171916] text-[#F2EFE7]">
+    <div className="min-h-screen flex flex-col bg-[#101214] text-[#F2EDE2]">
       <Navbar />
-      <main className="flex flex-1 items-center justify-center px-4 py-12">
-        <div className="w-full max-w-md rounded-[4px] border border-[#F2EFE7]/16 bg-[#22251F]">
-          <div className="border-b border-[#F2EFE7]/12 px-6 py-6">
-            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#D8E36A]">
-              Member Check-In
-            </p>
-            <h1 className="mt-1 font-display text-3xl text-[#F2EFE7]">
-              Return to the Lounge
-            </h1>
-            <p className="mt-1 text-sm text-[#A6AA9A]">
-              Sign in to open rooms, manage co-hosts, and broadcast tab audio.
-            </p>
+
+      <main className="mx-auto flex w-full max-w-md flex-1 items-center px-4 py-12">
+        <Card surface="faceplate" className="w-full overflow-hidden">
+          <div className="flex items-center justify-between border-b border-white/[0.08] hw-brushed-strip px-6 py-3">
+            <div className="flex items-center gap-2">
+              <LedIndicator tone="amber" size="xs" />
+              <span className="hw-engraved">Operator Access · Sign In</span>
+            </div>
+            <Radio className="h-3.5 w-3.5 text-[#88929E]" />
           </div>
 
-          <div className="p-6">
+          <CardHeader className="border-b-0 pb-2">
+            <CardTitle className="text-3xl">Enter the console</CardTitle>
+            <CardDescription>
+              Sign in with your JamSync handle or email to host rooms and manage sessions.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="pt-2">
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label
-                  htmlFor="login-identifier"
-                  className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.08em] text-[#A6AA9A]"
-                >
-                  Email or Username
+                <label htmlFor="login-identifier" className="hw-engraved block mb-1.5">
+                  Username or Email
                 </label>
                 <Input
                   id="login-identifier"
-                  required
-                  placeholder="dj_alex or alex@example.com"
+                  type="text"
+                  autoComplete="username"
+                  placeholder="dj_midnight"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                 />
               </div>
 
               <div>
-                <label
-                  htmlFor="login-password"
-                  className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.08em] text-[#A6AA9A]"
-                >
+                <label htmlFor="login-password" className="hw-engraved block mb-1.5">
                   Password
                 </label>
                 <Input
                   id="login-password"
-                  required
                   type="password"
-                  placeholder="••••••••"
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </div>
 
               {error && (
-                <p
+                <div
                   role="alert"
-                  className="rounded-[3px] border border-[#C87552]/50 bg-[#C87552]/12 px-3 py-2 text-xs text-[#EEA687]"
+                  className="rounded-[4px] border border-[#D95D4B]/55 bg-[#1F100E] px-3.5 py-2.5 text-xs text-[#F5B0A6]"
                 >
                   {error}
-                </p>
+                </div>
               )}
 
-              <Button type="submit" className="w-full" disabled={loading}>
-                {loading ? "Signing in..." : "Sign In"}
+              <Button type="submit" disabled={submitting} className="w-full" size="lg">
+                <KeyRound className="h-4 w-4" />
+                {submitting ? "Authenticating..." : "Sign In"}
               </Button>
             </form>
 
-            <p className="mt-5 border-t border-[#F2EFE7]/10 pt-4 text-center text-xs text-[#A6AA9A]">
-              New to JamSync?{" "}
-              <Link href="/register" className="text-[#D8E36A] hover:underline">
-                Create an account
+            <div className="mt-5 border-t border-white/[0.08] pt-4 text-center text-xs text-[#9BA4AF]">
+              Need an operator account?{" "}
+              <Link href="/register" className="font-medium text-[#F0BC6B] hover:underline">
+                Create Account
               </Link>
-            </p>
-          </div>
-        </div>
+            </div>
+          </CardContent>
+        </Card>
       </main>
     </div>
   );

@@ -1,35 +1,48 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
+  surface?: "faceplate" | "gunmetal" | "well";
+}
+
+export function Card({ className, surface = "faceplate", ...props }: CardProps) {
+  const surfaceClass =
+    surface === "well"
+      ? "hw-well"
+      : surface === "gunmetal"
+        ? "hw-gunmetal"
+        : "hw-faceplate";
+
   return (
     <div
-      className={cn(
-        "rounded-[4px] border border-[#F2EFE7]/12 bg-[#22251F] text-[#F2EFE7]",
-        className
-      )}
+      className={cn("rounded-[6px] text-[#F2EDE2]", surfaceClass, className)}
       {...props}
     />
   );
 }
 
 export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("flex flex-col space-y-1.5 p-5 sm:p-6", className)} {...props} />;
+  return (
+    <div
+      className={cn("flex flex-col space-y-1.5 border-b border-white/[0.08] p-5", className)}
+      {...props}
+    />
+  );
 }
 
 export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
   return (
     <h3
-      className={cn("text-lg font-medium tracking-tight text-[#F2EFE7]", className)}
+      className={cn("font-display text-2xl font-normal tracking-[-0.01em] text-[#F2EDE2]", className)}
       {...props}
     />
   );
 }
 
 export function CardDescription({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={cn("text-sm text-[#A6AA9A]", className)} {...props} />;
+  return <p className={cn("text-sm text-[#9BA4AF]", className)} {...props} />;
 }
 
 export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("p-5 pt-0 sm:p-6 sm:pt-0", className)} {...props} />;
+  return <div className={cn("p-5", className)} {...props} />;
 }

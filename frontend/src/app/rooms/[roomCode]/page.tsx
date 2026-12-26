@@ -3,7 +3,7 @@
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, Globe, Lock, LogOut } from "lucide-react";
-import type { LocalAudioTrack, Room as LiveKitRoom } from "livekit-client";
+import type { LocalAudioTrack, RemoteTrack, Room as LiveKitRoom } from "livekit-client";
 import { Navbar } from "@/components/layout/Navbar";
 import { AudioListenerDeck } from "@/components/room/AudioListenerDeck";
 import { AudioShareControl } from "@/components/room/AudioShareControl";
@@ -12,11 +12,16 @@ import { ParticipantList } from "@/components/room/ParticipantList";
 import { VibeFeed } from "@/components/room/VibeFeed";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LedIndicator } from "@/components/ui/led-indicator";
 import { formatClientError, getStoredIdentity, getStoredToken, jamSyncApi } from "@/lib/api";
 import {
   captureDeviceAudioForBroadcast,
   createLiveKitSessionCoordinator,
+  getPublishedAudioTelemetry,
+  getSubscribedAudioTelemetry,
   publishAudioTrackSafely,
+  type PublishedAudioTelemetry,
+  type SubscribedAudioTelemetry,
 } from "@/lib/livekit";
 import { JamSyncWsClient } from "@/lib/ws";
 import type {
@@ -66,6 +71,8 @@ export default function RoomStudioPage() {
   const [hostStoppedSharing, setHostStoppedSharing] = useState(false);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const [publishedTelemetry, setPublishedTelemetry] = useState<PublishedAudioTelemetry | null>(null);
+  const [subscribedTelemetry, setSubscribedTelemetry] = useState<SubscribedAudioTelemetry | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -74,6 +81,7 @@ export default function RoomStudioPage() {
   const lkRoomRef = useRef<LiveKitRoom | null>(null);
   const lkCoordinatorRef = useRef<ReturnType<typeof createLiveKitSessionCoordinator> | null>(null);
   const publishedTrackRef = useRef<LocalAudioTrack | null>(null);
+  const remoteAudioTrackRef = useRef<RemoteTrack | null>(null);
   const stopCaptureRef = useRef<(() => void) | null>(null);
   const broadcastLockRef = useRef(false);
   const stopRequestedRef = useRef(false);
@@ -241,12 +249,15 @@ export default function RoomStudioPage() {
         );
       },
       callbacks: {
-        onRemoteAudioSubscribed: (_track, stream) => {
+        onRemoteAudioSubscribed: (track, stream) => {
+          remoteAudioTrackRef.current = track;
           setRemoteStream(stream);
           setRemoteTrackMuted(false);
           setHostStoppedSharing(false);
         },
         onRemoteAudioUnsubscribed: () => {
+          remoteAudioTrackRef.current = null;
+          setSubscribedTelemetry(null);
           setRemoteStream(null);
           setRemoteTrackMuted(false);
           setHostStoppedSharing(true);
@@ -478,6 +489,64 @@ export default function RoomStudioPage() {
     };
   }, [roomCode, router, refreshRoom, applyRoomDetail, cleanupBroadcastLocally, connectLiveKit]);
 
+  // Poll real WebRTC outbound stats only while actively capturing tab audio
+  useEffect(() => {
+    if (!localStream || !publishedTrackRef.current) {
+      setPublishedTelemetry(null);
+      return;
+    }
+    let cancelled = false;
+    let prev: PublishedAudioTelemetry | undefined;
+
+    const sample = async () => {
+      const next = await getPublishedAudioTelemetry(publishedTrackRef.current, prev).catch(
+        () => null
+      );
+      if (cancelled || !next) return;
+      prev = next;
+      setPublishedTelemetry(next);
+    };
+
+    void sample();
+    const timer = window.setInterval(() => {
+      void sample();
+    }, 2500);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [localStream]);
+
+  // Poll real WebRTC inbound stats only while subscribed to a remote host stream
+  useEffect(() => {
+    if (!remoteStream || !remoteAudioTrackRef.current) {
+      setSubscribedTelemetry(null);
+      return;
+    }
+    let cancelled = false;
+    let prev: SubscribedAudioTelemetry | undefined;
+
+    const sample = async () => {
+      const next = await getSubscribedAudioTelemetry(remoteAudioTrackRef.current, prev).catch(
+        () => null
+      );
+      if (cancelled || !next) return;
+      prev = next;
+      setSubscribedTelemetry(next);
+    };
+
+    void sample();
+    const timer = window.setInterval(() => {
+      void sample();
+    }, 2500);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [remoteStream]);
+
   const handleStartShare = async () => {
     if (broadcastLockRef.current || publishedTrackRef.current || isBroadcastingRef.current) {
       return;
@@ -558,17 +627,20 @@ export default function RoomStudioPage() {
 
   if (error) {
     return (
-      <div className="min-h-screen flex flex-col bg-[#171916] text-[#F2EFE7]">
+      <div className="min-h-screen flex flex-col bg-[#101214] text-[#F2EDE2]">
         <Navbar />
         <main className="flex flex-1 items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-[4px] border border-[#C87552]/50 bg-[#22251F] p-6 space-y-4">
-            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#C87552]">
-              Room Access Error
-            </p>
-            <p className="text-sm font-medium text-[#F2EFE7]">{error}</p>
-            <Button variant="paper" onClick={() => router.push("/")}>
-              Back to Directory
-            </Button>
+          <div className="max-w-md w-full rounded-[6px] hw-faceplate overflow-hidden">
+            <div className="flex items-center gap-2 border-b border-white/[0.08] hw-brushed-strip px-5 py-3">
+              <LedIndicator tone="red" size="xs" />
+              <span className="hw-engraved">Room Access Error</span>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-sm font-medium text-[#F2EDE2]">{error}</p>
+              <Button variant="paper" onClick={() => router.push("/")}>
+                Back to Directory
+              </Button>
+            </div>
           </div>
         </main>
       </div>
@@ -577,11 +649,12 @@ export default function RoomStudioPage() {
 
   if (!detail) {
     return (
-      <div className="min-h-screen flex flex-col bg-[#171916] text-[#F2EFE7]">
+      <div className="min-h-screen flex flex-col bg-[#101214] text-[#F2EDE2]">
         <Navbar />
         <main className="flex flex-1 items-center justify-center p-4">
-          <div className="rounded-[4px] border border-[#F2EFE7]/14 bg-[#22251F] px-6 py-5 font-mono text-xs uppercase tracking-[0.1em] text-[#A6AA9A]">
-            Connecting to Listening Room {roomCode}...
+          <div className="flex items-center gap-3 rounded-[5px] hw-faceplate px-6 py-5 font-mono text-xs uppercase tracking-[0.1em] text-[#9BA4AF]">
+            <LedIndicator tone="amber" size="xs" pulse />
+            <span>Connecting to Listening Room {roomCode}...</span>
           </div>
         </main>
       </div>
@@ -599,14 +672,29 @@ export default function RoomStudioPage() {
     : hostParticipant?.connectionStatus || "DISCONNECTED";
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#171916] text-[#F2EFE7]">
+    <div className="min-h-screen flex flex-col bg-[#101214] text-[#F2EDE2]">
       <Navbar />
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 space-y-6">
-        {/* Room Header Strip */}
-        <header className="rounded-[4px] border border-[#F2EFE7]/16 bg-[#22251F] px-5 py-5 sm:px-6">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="space-y-2 min-w-0">
+        {/* Hardware Channel Header Rack */}
+        <header className="rounded-[6px] hw-faceplate overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] hw-brushed-strip px-5 py-2.5 sm:px-6">
+            <div className="flex items-center gap-2">
+              <LedIndicator
+                tone={room.broadcasting ? "emerald" : room.status === "ACTIVE" ? "amber" : "off"}
+                size="xs"
+                pulse={room.broadcasting}
+              />
+              <span className="hw-engraved">Studio Patchbay · Session {room.roomCode}</span>
+            </div>
+            <Button variant="outline" size="sm" onClick={handleLeave}>
+              <LogOut className="h-3.5 w-3.5" />
+              Leave Room
+            </Button>
+          </div>
+
+          <div className="flex flex-wrap items-start justify-between gap-4 px-5 py-5 sm:px-6">
+            <div className="space-y-2.5 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge
                   variant={
@@ -649,13 +737,13 @@ export default function RoomStudioPage() {
                 </Badge>
               </div>
 
-              <h1 className="font-display text-3xl sm:text-4xl leading-tight text-[#F2EFE7] truncate">
+              <h1 className="font-display text-3xl sm:text-4xl leading-tight text-[#F2EDE2] truncate">
                 {room.name}
               </h1>
 
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#A6AA9A]">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#9BA4AF]">
                 <span>
-                  Hosted by <strong className="text-[#F2EFE7] font-medium">{room.hostUsername}</strong>
+                  Hosted by <strong className="text-[#F2EDE2] font-medium">{room.hostUsername}</strong>
                 </span>
                 <span>·</span>
                 <button
@@ -665,13 +753,13 @@ export default function RoomStudioPage() {
                     setCopiedCode(true);
                     setTimeout(() => setCopiedCode(false), 2000);
                   }}
-                  className="inline-flex items-center gap-1.5 font-mono text-xs text-[#D8E36A] hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-[3px] hw-well px-2.5 py-1 font-mono text-xs text-[#F0BC6B] hover:border-[#DF9E42]/50 cursor-pointer"
                 >
                   {room.roomCode}
                   {copiedCode ? (
                     <>
-                      <Check className="h-3 w-3" />
-                      <span>Copied</span>
+                      <Check className="h-3 w-3 text-[#2ECC87]" />
+                      <span className="text-[#5CE6A8]">Copied</span>
                     </>
                   ) : (
                     <Copy className="h-3 w-3" />
@@ -679,18 +767,13 @@ export default function RoomStudioPage() {
                 </button>
               </div>
             </div>
-
-            <Button variant="outline" size="sm" onClick={handleLeave}>
-              <LogOut className="h-3.5 w-3.5" />
-              Leave Room
-            </Button>
           </div>
         </header>
 
         {actionError && (
           <div
             role="alert"
-            className="rounded-[3px] border border-[#C87552]/55 bg-[#C87552]/14 px-4 py-2.5 text-xs text-[#F2EFE7]"
+            className="rounded-[4px] border border-[#D95D4B]/55 bg-[#1F100E] px-4 py-2.5 text-xs text-[#F5B0A6]"
           >
             {actionError}
           </div>
@@ -699,7 +782,7 @@ export default function RoomStudioPage() {
         {wsState === "failed" && wsError && (
           <div
             role="alert"
-            className="rounded-[3px] border border-[#C87552]/55 bg-[#C87552]/14 px-4 py-2.5 text-xs text-[#F2EFE7]"
+            className="rounded-[4px] border border-[#D95D4B]/55 bg-[#1F100E] px-4 py-2.5 text-xs text-[#F5B0A6]"
           >
             {wsError}
           </div>
@@ -709,47 +792,28 @@ export default function RoomStudioPage() {
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-8 space-y-6">
             {canBroadcast ? (
-              <>
-                <AudioShareControl
-                  roomStatus={room.status}
-                  broadcasting={
-                    broadcastStatus === "broadcasting" || (room.broadcasting && !remoteStream)
-                  }
-                  broadcastStatus={broadcastStatus}
-                  sourceLabel={room.broadcastSourceLabel}
-                  livekitState={livekitState}
-                  livekitError={livekitError}
-                  listenerCount={listenerCount}
-                  localStream={localStream}
-                  trackMuted={localTrackMuted}
-                  capabilities={capabilities}
-                  externalError={actionError}
-                  onStartShare={handleStartShare}
-                  onStopShare={stopBroadcast}
-                  onReconnectMedia={connectLiveKit}
-                />
-                {!localStream && remoteStream && (
-                  <AudioListenerDeck
-                    roomStatus={room.status}
-                    broadcasting={room.broadcasting}
-                    broadcasterName={room.hostUsername}
-                    sourceLabel={room.broadcastSourceLabel}
-                    remoteStream={remoteStream}
-                    remoteMuted={remoteTrackMuted}
-                    canPlaybackAudio={canPlaybackAudio}
-                    livekitState={livekitState}
-                    livekitError={livekitError}
-                    hostReconnecting={hostReconnecting}
-                    hostStoppedSharing={hostStoppedSharing}
-                    onResumePlayback={async () => {
-                      await lkRoomRef.current?.startAudio();
-                      setCanPlaybackAudio(true);
-                    }}
-                    onReconnectMedia={connectLiveKit}
-                  />
-                )}
-              </>
-            ) : (
+              <AudioShareControl
+                roomStatus={room.status}
+                broadcasting={
+                  broadcastStatus === "broadcasting" || (room.broadcasting && !remoteStream)
+                }
+                broadcastStatus={broadcastStatus}
+                sourceLabel={room.broadcastSourceLabel}
+                livekitState={livekitState}
+                livekitError={livekitError}
+                listenerCount={listenerCount}
+                localStream={localStream}
+                trackMuted={localTrackMuted}
+                capabilities={capabilities}
+                publishedTelemetry={publishedTelemetry}
+                externalError={actionError}
+                onStartShare={handleStartShare}
+                onStopShare={stopBroadcast}
+                onReconnectMedia={connectLiveKit}
+              />
+            ) : null}
+
+            {(!canBroadcast || (!localStream && remoteStream)) && (
               <AudioListenerDeck
                 roomStatus={room.status}
                 broadcasting={room.broadcasting}
@@ -762,6 +826,7 @@ export default function RoomStudioPage() {
                 livekitError={livekitError}
                 hostReconnecting={hostReconnecting}
                 hostStoppedSharing={hostStoppedSharing}
+                subscribedTelemetry={subscribedTelemetry}
                 onResumePlayback={async () => {
                   await lkRoomRef.current?.startAudio();
                   setCanPlaybackAudio(true);

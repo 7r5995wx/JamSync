@@ -3,257 +3,265 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Navbar } from "@/components/layout/Navbar";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { ApiClientError, formatClientError, jamSyncApi } from "@/lib/api";
+import { UserPlus } from "lucide-react";
+import { jamSyncApi, ApiClientError } from "@/lib/api";
 import {
-  type RegisterFieldErrors,
+  EMAIL_MAX_LENGTH,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  USERNAME_MAX_LENGTH,
+  USERNAME_MIN_LENGTH,
   mapRegistrationApiError,
   validateEmail,
   validatePassword,
-  validateRegisterForm,
   validateUsername,
   validateUsernameLive,
+  type RegisterFieldErrors,
 } from "@/lib/validation";
+import { Navbar } from "@/components/layout/Navbar";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { LedIndicator } from "@/components/ui/led-indicator";
 
 export default function RegisterPage() {
   const router = useRouter();
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<RegisterFieldErrors>({});
   const [error, setError] = useState<string | null>(null);
 
-  const setSingleFieldError = (field: keyof RegisterFieldErrors, nextError: string | null) => {
-    setFieldErrors((prev) => {
-      if (nextError) {
-        return prev[field] === nextError ? prev : { ...prev, [field]: nextError };
-      }
-      if (!prev[field]) return prev;
-      const next = { ...prev };
-      delete next[field];
-      return next;
-    });
-  };
-
-  const handleUsernameChange = (nextValue: string) => {
-    setUsername(nextValue);
+  const handleUsernameChange = (next: string) => {
+    setUsername(next);
     setError(null);
-    setSingleFieldError("username", validateUsernameLive(nextValue, Boolean(fieldErrors.username)));
+    const liveError = validateUsernameLive(next, Boolean(fieldErrors.username));
+    setFieldErrors((prev) => ({
+      ...prev,
+      username: liveError ?? undefined,
+    }));
   };
 
-  const handleEmailChange = (nextValue: string) => {
-    setEmail(nextValue);
+  const handleUsernameBlur = () => {
+    if (!username && !fieldErrors.username) return;
+    const err = validateUsername(username);
+    setFieldErrors((prev) => ({ ...prev, username: err ?? undefined }));
+  };
+
+  const handleEmailChange = (next: string) => {
+    setEmail(next);
     setError(null);
     if (fieldErrors.email) {
-      setSingleFieldError("email", validateEmail(nextValue));
+      const err = validateEmail(next);
+      setFieldErrors((prev) => ({ ...prev, email: err ?? undefined }));
     }
   };
 
-  const handlePasswordChange = (nextValue: string) => {
-    setPassword(nextValue);
+  const handleEmailBlur = () => {
+    if (!email && !fieldErrors.email) return;
+    const err = validateEmail(email);
+    setFieldErrors((prev) => ({ ...prev, email: err ?? undefined }));
+  };
+
+  const handlePasswordChange = (next: string) => {
+    setPassword(next);
     setError(null);
     if (fieldErrors.password) {
-      setSingleFieldError("password", validatePassword(nextValue));
+      const err = validatePassword(next);
+      setFieldErrors((prev) => ({ ...prev, password: err ?? undefined }));
     }
+  };
+
+  const handlePasswordBlur = () => {
+    if (!password && !fieldErrors.password) return;
+    const err = validatePassword(password);
+    setFieldErrors((prev) => ({ ...prev, password: err ?? undefined }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
 
-    const clientErrors = validateRegisterForm({ username, email, password });
-    if (clientErrors.username || clientErrors.email || clientErrors.password) {
-      setFieldErrors(clientErrors);
-      const firstInvalidId = clientErrors.username
-        ? "register-username"
-        : clientErrors.email
-          ? "register-email"
-          : "register-password";
-      document.getElementById(firstInvalidId)?.focus();
+    const nextFieldErrors: RegisterFieldErrors = {
+      username: validateUsername(username) ?? undefined,
+      email: validateEmail(email) ?? undefined,
+      password: validatePassword(password) ?? undefined,
+    };
+
+    if (nextFieldErrors.username || nextFieldErrors.email || nextFieldErrors.password) {
+      setFieldErrors(nextFieldErrors);
+      setError("Please review the highlighted fields before continuing.");
       return;
     }
 
+    setSubmitting(true);
     setFieldErrors({});
-    setLoading(true);
+    setError(null);
+
     try {
-      await jamSyncApi.register(username, email, password);
+      await jamSyncApi.register(username, email.trim(), password);
       router.push("/");
-      router.refresh();
     } catch (err) {
       if (err instanceof ApiClientError) {
         const mapped = mapRegistrationApiError(err);
         setFieldErrors(mapped.fieldErrors);
-        if (mapped.formError) {
-          setError(
-            err.correlationId ? `${mapped.formError} (Ref: ${err.correlationId})` : mapped.formError
-          );
-        }
+        setError(mapped.formError);
       } else {
-        setError(formatClientError(err, "Registration failed"));
+        setError("Could not create account.");
       }
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
-  const hasClientBlockingErrors = Boolean(
-    fieldErrors.username || fieldErrors.email || fieldErrors.password
-  );
+  const usernameNoSpaces = !/\s/.test(username);
+  const usernameCharsetOk = username.length === 0 || /^[a-zA-Z0-9_.-]+$/.test(username);
+  const usernameLengthOk =
+    username.length >= USERNAME_MIN_LENGTH && username.length <= USERNAME_MAX_LENGTH;
+  const passwordLengthOk =
+    password.length >= PASSWORD_MIN_LENGTH && password.length <= PASSWORD_MAX_LENGTH;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#171916] text-[#F2EFE7]">
+    <div className="min-h-screen flex flex-col bg-[#101214] text-[#F2EDE2]">
       <Navbar />
-      <main className="flex flex-1 items-center justify-center px-4 py-12">
-        <div className="w-full max-w-md rounded-[4px] border border-[#F2EFE7]/16 bg-[#22251F]">
-          <div className="border-b border-[#F2EFE7]/12 px-6 py-6">
-            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#D8E36A]">
-              Host Registration
-            </p>
-            <h1 className="mt-1 font-display text-3xl text-[#F2EFE7]">
-              Create a JamSync Account
-            </h1>
-            <p className="mt-1 text-sm text-[#A6AA9A]">
-              Host listening rooms, issue invitations, and share browser-tab audio.
-            </p>
+
+      <main className="mx-auto flex w-full max-w-md flex-1 items-center px-4 py-12">
+        <Card surface="faceplate" className="w-full overflow-hidden">
+          <div className="flex items-center justify-between border-b border-white/[0.08] hw-brushed-strip px-6 py-3">
+            <div className="flex items-center gap-2">
+              <LedIndicator tone="emerald" size="xs" />
+              <span className="hw-engraved">Operator Registration · New Bay</span>
+            </div>
+            <span className="font-mono text-[10px] text-[#88929E]">REG-01</span>
           </div>
 
-          <div className="p-6">
+          <CardHeader className="border-b-0 pb-2">
+            <CardTitle className="text-3xl">Create Account</CardTitle>
+            <CardDescription>
+              Register a persistent handle to host stereo listening sessions and manage moderators.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="pt-2">
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
               <div>
-                <label
-                  htmlFor="register-username"
-                  className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.08em] text-[#A6AA9A]"
-                >
+                <label htmlFor="register-username" className="hw-engraved block mb-1.5">
                   Username
                 </label>
                 <Input
                   id="register-username"
-                  name="username"
-                  required
-                  minLength={3}
-                  maxLength={50}
+                  type="text"
                   autoComplete="username"
                   placeholder="dj_midnight"
+                  maxLength={USERNAME_MAX_LENGTH}
                   value={username}
                   aria-invalid={Boolean(fieldErrors.username)}
-                  aria-describedby={
-                    fieldErrors.username
-                      ? "register-username-hint register-username-error"
-                      : "register-username-hint"
-                  }
-                  className={
-                    fieldErrors.username ? "border-[#C87552] focus-visible:border-[#C87552]" : undefined
-                  }
                   onChange={(e) => handleUsernameChange(e.target.value)}
-                  onBlur={() => {
-                    if (username) {
-                      setSingleFieldError("username", validateUsername(username));
-                    }
-                  }}
+                  onBlur={handleUsernameBlur}
                 />
-                <p id="register-username-hint" className="mt-1 text-[11px] text-[#A6AA9A]">
-                  3–50 characters: letters, numbers, underscores (_), dots (.), or hyphens (-). No spaces.
-                </p>
-                {fieldErrors.username && (
-                  <p id="register-username-error" role="alert" className="mt-1 text-xs text-[#EEA687]">
+                {fieldErrors.username ? (
+                  <p className="mt-1.5 text-xs text-[#F18D7E]" role="alert">
                     {fieldErrors.username}
                   </p>
+                ) : (
+                  <div className="mt-2 grid grid-cols-3 gap-1.5 rounded-[4px] hw-well px-2.5 py-2 font-mono text-[10px]">
+                    <span className="flex items-center gap-1.5 text-[#9BA4AF]">
+                      <LedIndicator
+                        tone={usernameLengthOk ? "emerald" : "off"}
+                        size="xs"
+                      />
+                      <span>3–50 chars</span>
+                    </span>
+                    <span className="flex items-center gap-1.5 text-[#9BA4AF]">
+                      <LedIndicator
+                        tone={username.length > 0 && usernameNoSpaces ? "emerald" : "off"}
+                        size="xs"
+                      />
+                      <span>No spaces</span>
+                    </span>
+                    <span className="flex items-center gap-1.5 text-[#9BA4AF]">
+                      <LedIndicator
+                        tone={username.length > 0 && usernameCharsetOk ? "emerald" : "off"}
+                        size="xs"
+                      />
+                      <span>A-Z 0-9 _.-</span>
+                    </span>
+                  </div>
                 )}
               </div>
 
               <div>
-                <label
-                  htmlFor="register-email"
-                  className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.08em] text-[#A6AA9A]"
-                >
+                <label htmlFor="register-email" className="hw-engraved block mb-1.5">
                   Email
                 </label>
                 <Input
                   id="register-email"
-                  name="email"
-                  required
                   type="email"
-                  maxLength={255}
                   autoComplete="email"
-                  placeholder="you@example.com"
+                  placeholder="midnight@jamsync.fm"
+                  maxLength={EMAIL_MAX_LENGTH}
                   value={email}
                   aria-invalid={Boolean(fieldErrors.email)}
-                  aria-describedby={fieldErrors.email ? "register-email-error" : undefined}
-                  className={
-                    fieldErrors.email ? "border-[#C87552] focus-visible:border-[#C87552]" : undefined
-                  }
                   onChange={(e) => handleEmailChange(e.target.value)}
-                  onBlur={() => {
-                    if (email) {
-                      setSingleFieldError("email", validateEmail(email));
-                    }
-                  }}
+                  onBlur={handleEmailBlur}
                 />
                 {fieldErrors.email && (
-                  <p id="register-email-error" role="alert" className="mt-1 text-xs text-[#EEA687]">
+                  <p className="mt-1.5 text-xs text-[#F18D7E]" role="alert">
                     {fieldErrors.email}
                   </p>
                 )}
               </div>
 
               <div>
-                <label
-                  htmlFor="register-password"
-                  className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.08em] text-[#A6AA9A]"
-                >
+                <label htmlFor="register-password" className="hw-engraved block mb-1.5">
                   Password
                 </label>
                 <Input
                   id="register-password"
-                  name="password"
-                  required
-                  minLength={8}
-                  maxLength={100}
                   type="password"
                   autoComplete="new-password"
-                  placeholder="At least 8 characters"
+                  placeholder="Minimum 8 characters"
+                  maxLength={PASSWORD_MAX_LENGTH}
                   value={password}
                   aria-invalid={Boolean(fieldErrors.password)}
-                  aria-describedby={fieldErrors.password ? "register-password-error" : undefined}
-                  className={
-                    fieldErrors.password ? "border-[#C87552] focus-visible:border-[#C87552]" : undefined
-                  }
                   onChange={(e) => handlePasswordChange(e.target.value)}
-                  onBlur={() => {
-                    if (password) {
-                      setSingleFieldError("password", validatePassword(password));
-                    }
-                  }}
+                  onBlur={handlePasswordBlur}
                 />
-                {fieldErrors.password && (
-                  <p id="register-password-error" role="alert" className="mt-1 text-xs text-[#EEA687]">
+                {fieldErrors.password ? (
+                  <p className="mt-1.5 text-xs text-[#F18D7E]" role="alert">
                     {fieldErrors.password}
                   </p>
+                ) : (
+                  <div className="mt-2 flex items-center gap-2 rounded-[4px] hw-well px-2.5 py-2 font-mono text-[10px] text-[#9BA4AF]">
+                    <LedIndicator tone={passwordLengthOk ? "emerald" : "off"} size="xs" />
+                    <span>Minimum {PASSWORD_MIN_LENGTH} characters required</span>
+                  </div>
                 )}
               </div>
 
               {error && (
-                <p role="alert" className="rounded-[3px] border border-[#C87552]/50 bg-[#C87552]/12 px-3 py-2 text-xs text-[#EEA687]">
+                <div
+                  role="alert"
+                  className="rounded-[4px] border border-[#D95D4B]/55 bg-[#1F100E] px-3.5 py-2.5 text-xs text-[#F5B0A6]"
+                >
                   {error}
-                </p>
+                </div>
               )}
 
-              <Button type="submit" className="w-full" disabled={loading || hasClientBlockingErrors}>
-                {loading ? "Creating account..." : "Create Account"}
+              <Button type="submit" disabled={submitting} className="w-full" size="lg">
+                <UserPlus className="h-4 w-4" />
+                {submitting ? "Commissioning Account..." : "Create Account"}
               </Button>
             </form>
 
-            <p className="mt-5 border-t border-[#F2EFE7]/10 pt-4 text-center text-xs text-[#A6AA9A]">
-              Already have an account?{" "}
-              <Link href="/login" className="text-[#D8E36A] hover:underline">
-                Sign in
+            <div className="mt-5 border-t border-white/[0.08] pt-4 text-center text-xs text-[#9BA4AF]">
+              Already registered?{" "}
+              <Link href="/login" className="font-medium text-[#F0BC6B] hover:underline">
+                Sign In
               </Link>
-            </p>
-          </div>
-        </div>
+            </div>
+          </CardContent>
+        </Card>
       </main>
     </div>
   );
