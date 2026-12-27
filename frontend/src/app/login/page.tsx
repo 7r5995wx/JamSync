@@ -37,22 +37,22 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#101214] text-[#F2EDE2]">
+    <div className="min-h-screen flex flex-col bg-[#641B2B] text-[#F5EBDD]">
       <Navbar />
 
       <main className="mx-auto flex w-full max-w-md flex-1 items-center px-4 py-12">
-        <Card surface="faceplate" className="w-full overflow-hidden">
-          <div className="flex items-center justify-between border-b border-white/[0.08] hw-brushed-strip px-6 py-3">
+        <Card surface="ivory" className="w-full overflow-hidden">
+          <div className="flex items-center justify-between border-b border-[#641B2B]/20 hw-burgundy-bar px-6 py-3">
             <div className="flex items-center gap-2">
-              <LedIndicator tone="amber" size="xs" />
-              <span className="hw-engraved">Operator Access · Sign In</span>
+              <LedIndicator tone="cream" size="xs" />
+              <span className="hw-label-cream">Operator Access · Sign In</span>
             </div>
-            <Radio className="h-3.5 w-3.5 text-[#88929E]" />
+            <Radio className="h-3.5 w-3.5 text-[#DCCBB5]" />
           </div>
 
           <CardHeader className="border-b-0 pb-2">
-            <CardTitle className="text-3xl">Enter the console</CardTitle>
-            <CardDescription>
+            <CardTitle className="text-3xl text-[#641B2B]">Enter the console</CardTitle>
+            <CardDescription className="text-[#7A293A]">
               Sign in with your JamSync handle or email to host rooms and manage sessions.
             </CardDescription>
           </CardHeader>
@@ -60,7 +60,7 @@ export default function LoginPage() {
           <CardContent className="pt-2">
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label htmlFor="login-identifier" className="hw-engraved block mb-1.5">
+                <label htmlFor="login-identifier" className="hw-label-ivory block mb-1.5">
                   Username or Email
                 </label>
                 <Input
@@ -74,7 +74,7 @@ export default function LoginPage() {
               </div>
 
               <div>
-                <label htmlFor="login-password" className="hw-engraved block mb-1.5">
+                <label htmlFor="login-password" className="hw-label-ivory block mb-1.5">
                   Password
                 </label>
                 <Input
@@ -90,21 +90,21 @@ export default function LoginPage() {
               {error && (
                 <div
                   role="alert"
-                  className="rounded-[4px] border border-[#D95D4B]/55 bg-[#1F100E] px-3.5 py-2.5 text-xs text-[#F5B0A6]"
+                  className="rounded-[4px] border-2 border-[#641B2B] bg-[#42101D] px-3.5 py-2.5 text-xs text-[#FFF9EF]"
                 >
                   {error}
                 </div>
               )}
 
-              <Button type="submit" disabled={submitting} className="w-full" size="lg">
+              <Button type="submit" variant="secondary" disabled={submitting} className="w-full" size="lg">
                 <KeyRound className="h-4 w-4" />
                 {submitting ? "Authenticating..." : "Sign In"}
               </Button>
             </form>
 
-            <div className="mt-5 border-t border-white/[0.08] pt-4 text-center text-xs text-[#9BA4AF]">
+            <div className="mt-5 border-t border-[#641B2B]/15 pt-4 text-center text-xs text-[#7A293A]">
               Need an operator account?{" "}
-              <Link href="/register" className="font-medium text-[#F0BC6B] hover:underline">
+              <Link href="/register" className="font-semibold text-[#641B2B] underline">
                 Create Account
               </Link>
             </div>

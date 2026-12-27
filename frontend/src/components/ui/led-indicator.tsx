@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 
-export type LedTone = "emerald" | "amber" | "cyan" | "red" | "off";
+export type LedTone = "emerald" | "amber" | "cyan" | "red" | "cream" | "muted" | "off";
 
 interface LedIndicatorProps {
   tone?: LedTone;
@@ -9,16 +9,22 @@ interface LedIndicatorProps {
   className?: string;
 }
 
+/* Strictly dual-tone lenses: Illuminated Highlight Cream, Muted Cream, or Recessed Burgundy */
 const TONE_MAP: Record<LedTone, string> = {
   emerald:
-    "bg-[radial-gradient(circle_at_35%_30%,#A8FFD4_0%,#2ECC87_52%,#136B43_100%)] shadow-[0_0_8px_rgba(46,204,135,0.75)]",
+    "bg-[radial-gradient(circle_at_35%_30%,#FFF9EF_0%,#F5EBDD_62%,#DCCBB5_100%)] shadow-[0_0_8px_rgba(255,249,239,0.85)]",
+  cream:
+    "bg-[radial-gradient(circle_at_35%_30%,#FFF9EF_0%,#F5EBDD_62%,#DCCBB5_100%)] shadow-[0_0_8px_rgba(255,249,239,0.85)]",
   amber:
-    "bg-[radial-gradient(circle_at_35%_30%,#FFE5A8_0%,#DF9E42_55%,#8A5714_100%)] shadow-[0_0_8px_rgba(223,158,66,0.72)]",
+    "bg-[radial-gradient(circle_at_35%_30%,#FFF9EF_0%,#EDE1CF_58%,#DCCBB5_100%)] shadow-[0_0_6px_rgba(245,235,221,0.55)]",
   cyan:
-    "bg-[radial-gradient(circle_at_35%_30%,#C4F4FB_0%,#52B6C4_55%,#1D5F6A_100%)] shadow-[0_0_8px_rgba(82,182,196,0.68)]",
+    "bg-[radial-gradient(circle_at_35%_30%,#FFF9EF_0%,#EDE1CF_58%,#DCCBB5_100%)] shadow-[0_0_6px_rgba(245,235,221,0.55)]",
+  muted:
+    "bg-[radial-gradient(circle_at_35%_30%,#F5EBDD_0%,#DCCBB5_68%,#7A293A_100%)]",
   red:
-    "bg-[radial-gradient(circle_at_35%_30%,#FFB8AD_0%,#D95D4B_55%,#7A2218_100%)] shadow-[0_0_8px_rgba(217,93,75,0.75)]",
-  off: "bg-[radial-gradient(circle_at_35%_30%,#434A54_0%,#242930_65%,#14171B_100%)]",
+    "bg-[radial-gradient(circle_at_35%_30%,#7A293A_0%,#42101D_72%,#2E0913_100%)] ring-1 ring-[#F5EBDD]/55",
+  off:
+    "bg-[radial-gradient(circle_at_35%_30%,#641B2B_0%,#42101D_70%,#2E0913_100%)]",
 };
 
 const SIZE_MAP = {
@@ -37,8 +43,8 @@ export function LedIndicator({
     <span
       aria-hidden="true"
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-full bg-[#090B0D] p-[2px]",
-        "border border-white/10 shadow-[inset_0_1px_2px_rgba(0,0,0,0.9),0_1px_0_rgba(255,255,255,0.06)]",
+        "inline-flex shrink-0 items-center justify-center rounded-full bg-[#42101D] p-[2px]",
+        "border border-[#7A293A] shadow-[inset_0_1px_2px_rgba(30,5,11,0.9),0_1px_0_rgba(255,249,239,0.2)]",
         className
       )}
     >
@@ -47,7 +53,7 @@ export function LedIndicator({
           "block rounded-full transition-shadow duration-200",
           SIZE_MAP[size],
           TONE_MAP[tone],
-          pulse && tone !== "off" && "animate-pulse"
+          pulse && tone !== "off" && tone !== "red" && "animate-pulse"
         )}
       />
     </span>

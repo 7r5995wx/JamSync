@@ -35,7 +35,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${spaceGrotesk.variable} ${ibmPlexMono.variable}`}>
-      <body className="min-h-screen bg-[#101214] font-sans text-[#F2EDE2] antialiased selection:bg-[#DF9E42] selection:text-[#111315]">
+      <body className="min-h-screen bg-[#641B2B] font-sans text-[#F5EBDD] antialiased selection:bg-[#FFF9EF] selection:text-[#641B2B]">
         {children}
       </body>
     </html>

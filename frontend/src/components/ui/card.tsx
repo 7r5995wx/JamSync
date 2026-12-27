@@ -2,20 +2,20 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
-  surface?: "faceplate" | "gunmetal" | "well";
+  surface?: "ivory" | "burgundy" | "well" | "faceplate" | "gunmetal";
 }
 
-export function Card({ className, surface = "faceplate", ...props }: CardProps) {
+export function Card({ className, surface = "ivory", ...props }: CardProps) {
   const surfaceClass =
     surface === "well"
-      ? "hw-well"
-      : surface === "gunmetal"
-        ? "hw-gunmetal"
-        : "hw-faceplate";
+      ? "hw-burgundy-well"
+      : surface === "burgundy" || surface === "gunmetal"
+        ? "hw-burgundy-panel"
+        : "hw-ivory-panel";
 
   return (
     <div
-      className={cn("rounded-[6px] text-[#F2EDE2]", surfaceClass, className)}
+      className={cn("rounded-[7px]", surfaceClass, className)}
       {...props}
     />
   );
@@ -24,7 +24,10 @@ export function Card({ className, surface = "faceplate", ...props }: CardProps) 
 export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("flex flex-col space-y-1.5 border-b border-white/[0.08] p-5", className)}
+      className={cn(
+        "flex flex-col space-y-1.5 border-b border-[#641B2B]/15 p-5",
+        className
+      )}
       {...props}
     />
   );
@@ -33,14 +36,17 @@ export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDiv
 export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
   return (
     <h3
-      className={cn("font-display text-2xl font-semibold tracking-[-0.02em] text-[#F2EDE2]", className)}
+      className={cn(
+        "font-display text-2xl font-semibold tracking-[-0.02em] text-current",
+        className
+      )}
       {...props}
     />
   );
 }
 
 export function CardDescription({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={cn("text-sm text-[#9BA4AF]", className)} {...props} />;
+  return <p className={cn("text-sm opacity-80", className)} {...props} />;
 }
 
 export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {

@@ -627,17 +627,17 @@ export default function RoomStudioPage() {
 
   if (error) {
     return (
-      <div className="min-h-screen flex flex-col bg-[#101214] text-[#F2EDE2]">
+      <div className="min-h-screen flex flex-col bg-[#641B2B] text-[#F5EBDD]">
         <Navbar />
         <main className="flex flex-1 items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-[6px] hw-faceplate overflow-hidden">
-            <div className="flex items-center gap-2 border-b border-white/[0.08] hw-brushed-strip px-5 py-3">
+          <div className="max-w-md w-full rounded-[7px] hw-ivory-panel overflow-hidden">
+            <div className="flex items-center gap-2 border-b border-[#641B2B]/20 hw-burgundy-bar px-5 py-3">
               <LedIndicator tone="red" size="xs" />
-              <span className="hw-engraved">Room Access Error</span>
+              <span className="hw-label-cream">Room Access Error</span>
             </div>
-            <div className="p-6 space-y-4">
-              <p className="text-sm font-medium text-[#F2EDE2]">{error}</p>
-              <Button variant="paper" onClick={() => router.push("/")}>
+            <div className="p-6 space-y-4 text-[#641B2B]">
+              <p className="text-sm font-medium">{error}</p>
+              <Button variant="secondary" onClick={() => router.push("/")}>
                 Back to Directory
               </Button>
             </div>
@@ -649,11 +649,11 @@ export default function RoomStudioPage() {
 
   if (!detail) {
     return (
-      <div className="min-h-screen flex flex-col bg-[#101214] text-[#F2EDE2]">
+      <div className="min-h-screen flex flex-col bg-[#641B2B] text-[#F5EBDD]">
         <Navbar />
         <main className="flex flex-1 items-center justify-center p-4">
-          <div className="flex items-center gap-3 rounded-[5px] hw-faceplate px-6 py-5 font-mono text-xs uppercase tracking-[0.1em] text-[#9BA4AF]">
-            <LedIndicator tone="amber" size="xs" pulse />
+          <div className="flex items-center gap-3 rounded-[6px] hw-burgundy-panel px-6 py-5 font-mono text-xs uppercase tracking-[0.1em] text-[#F5EBDD]">
+            <LedIndicator tone="cream" size="xs" pulse />
             <span>Connecting to Listening Room {roomCode}...</span>
           </div>
         </main>
@@ -672,20 +672,20 @@ export default function RoomStudioPage() {
     : hostParticipant?.connectionStatus || "DISCONNECTED";
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#101214] text-[#F2EDE2]">
+    <div className="min-h-screen flex flex-col bg-[#641B2B] text-[#F5EBDD]">
       <Navbar />
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 space-y-6">
         {/* Hardware Channel Header Rack */}
-        <header className="rounded-[6px] hw-faceplate overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] hw-brushed-strip px-5 py-2.5 sm:px-6">
+        <header className="rounded-[7px] hw-ivory-panel overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#641B2B]/20 hw-burgundy-bar px-5 py-2.5 sm:px-6">
             <div className="flex items-center gap-2">
               <LedIndicator
-                tone={room.broadcasting ? "emerald" : room.status === "ACTIVE" ? "amber" : "off"}
+                tone={room.broadcasting ? "cream" : room.status === "ACTIVE" ? "muted" : "off"}
                 size="xs"
                 pulse={room.broadcasting}
               />
-              <span className="hw-engraved">Studio Patchbay · Session {room.roomCode}</span>
+              <span className="hw-label-cream">Studio Patchbay · Session {room.roomCode}</span>
             </div>
             <Button variant="outline" size="sm" onClick={handleLeave}>
               <LogOut className="h-3.5 w-3.5" />
@@ -693,7 +693,7 @@ export default function RoomStudioPage() {
             </Button>
           </div>
 
-          <div className="flex flex-wrap items-start justify-between gap-4 px-5 py-5 sm:px-6">
+          <div className="flex flex-wrap items-start justify-between gap-4 px-5 py-5 sm:px-6 text-[#641B2B]">
             <div className="space-y-2.5 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge
@@ -737,13 +737,14 @@ export default function RoomStudioPage() {
                 </Badge>
               </div>
 
-              <h1 className="font-display text-3xl sm:text-4xl font-semibold leading-tight tracking-[-0.02em] text-[#F2EDE2] truncate">
+              <h1 className="font-display text-3xl sm:text-4xl font-semibold leading-tight tracking-[-0.02em] text-[#641B2B] truncate">
                 {room.name}
               </h1>
 
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#9BA4AF]">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#7A293A]">
                 <span>
-                  Hosted by <strong className="text-[#F2EDE2] font-medium">{room.hostUsername}</strong>
+                  Hosted by{" "}
+                  <strong className="text-[#42101D] font-semibold">{room.hostUsername}</strong>
                 </span>
                 <span>·</span>
                 <button
@@ -753,13 +754,13 @@ export default function RoomStudioPage() {
                     setCopiedCode(true);
                     setTimeout(() => setCopiedCode(false), 2000);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-[3px] hw-well px-2.5 py-1 font-mono text-xs text-[#F0BC6B] hover:border-[#DF9E42]/50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-[3px] hw-burgundy-well px-2.5 py-1 font-mono text-xs text-[#FFF9EF] hover:border-[#FFF9EF]/60 cursor-pointer"
                 >
                   {room.roomCode}
                   {copiedCode ? (
                     <>
-                      <Check className="h-3 w-3 text-[#2ECC87]" />
-                      <span className="text-[#5CE6A8]">Copied</span>
+                      <Check className="h-3 w-3" />
+                      <span>Copied</span>
                     </>
                   ) : (
                     <Copy className="h-3 w-3" />
@@ -773,7 +774,7 @@ export default function RoomStudioPage() {
         {actionError && (
           <div
             role="alert"
-            className="rounded-[4px] border border-[#D95D4B]/55 bg-[#1F100E] px-4 py-2.5 text-xs text-[#F5B0A6]"
+            className="rounded-[5px] border-2 border-[#F5EBDD]/55 bg-[#42101D] px-4 py-2.5 text-xs text-[#FFF9EF]"
           >
             {actionError}
           </div>
@@ -782,7 +783,7 @@ export default function RoomStudioPage() {
         {wsState === "failed" && wsError && (
           <div
             role="alert"
-            className="rounded-[4px] border border-[#D95D4B]/55 bg-[#1F100E] px-4 py-2.5 text-xs text-[#F5B0A6]"
+            className="rounded-[5px] border-2 border-[#F5EBDD]/55 bg-[#42101D] px-4 py-2.5 text-xs text-[#FFF9EF]"
           >
             {wsError}
           </div>

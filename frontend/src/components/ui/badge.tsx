@@ -4,21 +4,20 @@ import { cn } from "@/lib/utils";
 
 const badgeVariants = cva(
   [
-    "inline-flex items-center gap-1.5 rounded-[3px] px-2.5 py-0.5",
-    "font-mono text-[10px] font-medium uppercase tracking-[0.09em]",
-    "shadow-[inset_0_1px_2px_rgba(0,0,0,0.65),0_1px_0_rgba(255,255,255,0.05)]",
+    "inline-flex items-center gap-1.5 rounded-[4px] px-2.5 py-0.5",
+    "font-mono text-[10px] font-semibold uppercase tracking-[0.09em]",
     "transition-colors",
   ].join(" "),
   {
     variants: {
       variant: {
-        default: "border border-[#DF9E42]/45 bg-[#1B160E] text-[#F0BC6B]",
-        emerald: "border border-[#2ECC87]/45 bg-[#0D1C15] text-[#5CE6A8]",
-        amber: "border border-[#DF9E42]/45 bg-[#1D170E] text-[#F0BC6B]",
-        cyan: "border border-[#52B6C4]/45 bg-[#0E191C] text-[#7BD3DF]",
-        rose: "border border-[#D95D4B]/50 bg-[#1E100E] text-[#F18D7E]",
-        paper: "border border-[#E5DEC9]/65 bg-[#EAE4D4] text-[#141619] shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]",
-        slate: "border border-white/14 bg-[#0D1013] text-[#A2ACB7]",
+        default: "border border-[#641B2B]/35 bg-[#FFF9EF] text-[#641B2B] shadow-[inset_0_1px_0_#FFF9EF]",
+        emerald: "border border-[#F5EBDD]/45 bg-[#FFF9EF] text-[#42101D] shadow-[inset_0_1px_0_#FFF9EF]",
+        amber: "border border-dashed border-[#641B2B]/55 bg-[#EDE1CF] text-[#641B2B]",
+        cyan: "border border-[#641B2B]/40 bg-[#F5EBDD] text-[#641B2B]",
+        rose: "border-2 border-[#7A293A] bg-[#42101D] text-[#FFF9EF]",
+        paper: "border border-[#42101D]/45 bg-[#FFF9EF] text-[#42101D]",
+        slate: "border border-[#F5EBDD]/24 bg-[#42101D] text-[#DCCBB5]",
       },
     },
     defaultVariants: {

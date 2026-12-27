@@ -67,19 +67,19 @@ export function HostControlsPanel({
   const isEnded = room.status === "ENDED";
 
   return (
-    <Card surface="faceplate" className="overflow-hidden">
-      <CardHeader className="hw-brushed-strip py-4">
+    <Card surface="ivory" className="overflow-hidden">
+      <CardHeader className="hw-burgundy-bar py-4 text-[#FFF9EF] border-b border-[#641B2B]/20">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <LedIndicator
-              tone={room.status === "ACTIVE" ? "emerald" : isEnded ? "red" : "amber"}
+              tone={room.status === "ACTIVE" ? "cream" : isEnded ? "red" : "muted"}
               size="xs"
             />
-            <span className="hw-engraved">Studio Master Control</span>
+            <span className="hw-label-cream">Studio Master Control</span>
           </div>
-          <Sliders className="h-3.5 w-3.5 text-[#88929E]" />
+          <Sliders className="h-3.5 w-3.5 text-[#DCCBB5]" />
         </div>
-        <CardTitle className="text-xl pt-1">Session Transport</CardTitle>
+        <CardTitle className="text-xl text-[#FFF9EF] pt-1">Session Transport</CardTitle>
       </CardHeader>
 
       <CardContent className="space-y-4">
@@ -108,9 +108,11 @@ export function HostControlsPanel({
                 label="Room Entry Lock"
                 onLabel="LOCKED"
                 offLabel="OPEN"
-                tone="red"
+                tone="cream"
                 description={
-                  room.locked ? "New listener entry is blocked" : "Room accepts listeners via code or invite"
+                  room.locked
+                    ? "New listener entry is blocked"
+                    : "Room accepts listeners via code or invite"
                 }
               />
             </div>
@@ -118,13 +120,13 @@ export function HostControlsPanel({
 
           {!isEnded && (
             <Button
-              variant="secondary"
+              variant="default"
               size="sm"
               disabled={busy}
               onClick={handleGenerateInvite}
               className="w-full"
             >
-              <Link2 className="h-3.5 w-3.5 text-[#DF9E42]" />
+              <Link2 className="h-3.5 w-3.5" />
               Invite Link
             </Button>
           )}
@@ -145,7 +147,7 @@ export function HostControlsPanel({
                   Confirm End
                 </Button>
                 <Button
-                  variant="outline"
+                  variant="default"
                   size="sm"
                   disabled={busy}
                   onClick={() => setConfirmEnd(false)}
@@ -155,11 +157,11 @@ export function HostControlsPanel({
               </div>
             ) : (
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 disabled={busy}
                 onClick={() => setConfirmEnd(true)}
-                className="w-full text-[#F18D7E] border-[#D95D4B]/35 hover:bg-[#D95D4B]/12"
+                className="w-full"
               >
                 <PowerOff className="h-3.5 w-3.5" />
                 End Party
@@ -168,8 +170,8 @@ export function HostControlsPanel({
         </div>
 
         {inviteUrl && (
-          <div className="flex items-center justify-between gap-2 rounded-[4px] hw-well px-3 py-2 text-xs">
-            <span className="truncate font-mono text-[11px] text-[#5CE6A8]">{inviteUrl}</span>
+          <div className="flex items-center justify-between gap-2 rounded-[4px] hw-burgundy-well px-3 py-2 text-xs">
+            <span className="truncate font-mono text-[11px] text-[#FFF9EF]">{inviteUrl}</span>
             <button
               type="button"
               onClick={() => {
@@ -177,9 +179,9 @@ export function HostControlsPanel({
                 setCopied(true);
                 setTimeout(() => setCopied(false), 2000);
               }}
-              className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-white/12 bg-[#1D2126] px-2 py-1 font-mono text-[10px] uppercase tracking-[0.06em] text-[#F2EDE2] hover:border-[#DF9E42]/50 cursor-pointer"
+              className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[#F5EBDD]/28 bg-[#641B2B] px-2 py-1 font-mono text-[10px] uppercase tracking-[0.06em] text-[#F5EBDD] hover:border-[#FFF9EF] cursor-pointer"
             >
-              {copied ? <Check className="h-3 w-3 text-[#2ECC87]" /> : <Copy className="h-3 w-3" />}
+              {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
               {copied ? "Copied" : "Copy"}
             </button>
           </div>
@@ -188,7 +190,7 @@ export function HostControlsPanel({
         {error && (
           <div
             role="alert"
-            className="rounded-[4px] border border-[#D95D4B]/55 bg-[#1F100E] px-3 py-2 text-xs text-[#F5B0A6]"
+            className="rounded-[4px] border-2 border-[#641B2B] bg-[#42101D] px-3 py-2 text-xs text-[#FFF9EF]"
           >
             {error}
           </div>

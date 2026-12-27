@@ -9,103 +9,115 @@
 :root {
   --font-primary: var(--font-space-grotesk), "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-ibm-plex-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-  --hw-bg-chassis: #101214;
-  --hw-surface-gunmetal: #191c20;
-  --hw-surface-faceplate: #22262b;
-  --hw-surface-panel: #1b1f24;
-  --hw-well: #0a0c0e;
-  --hw-text-primary: #f2ede2;
-  --hw-text-muted: #9ba4af;
-  --hw-text-engraved: #7c8590;
-  --hw-amber: #df9e42;
-  --hw-amber-bright: #f0bc6b;
-  --hw-emerald: #2ecc87;
-  --hw-cyan: #52b6c4;
-  --hw-crimson: #d95d4b;
+
+  /* Deep Crimson Burgundy Family */
+  --bg-burgundy: #641b2b;
+  --bg-burgundy-dark: #42101d;
+  --bg-burgundy-deep: #2e0913;
+  --bg-burgundy-elevated: #7a293a;
+  --text-burgundy: #641b2b;
+
+  /* Warm Ivory Cream Family */
+  --bg-cream: #f5ebdd;
+  --bg-cream-light: #ede1cf;
+  --bg-cream-highlight: #fff9ef;
+  --text-cream-muted: #dccbb5;
 }
 
 body {
-  background-color: var(--hw-bg-chassis);
+  background-color: var(--bg-burgundy);
   background-image:
-    radial-gradient(circle at 50% 0%, rgba(223, 158, 66, 0.05), transparent 52%),
-    repeating-linear-gradient(
-      90deg,
-      rgba(255, 255, 255, 0.008) 0px,
-      rgba(255, 255, 255, 0.008) 1px,
-      transparent 1px,
-      transparent 3px
-    );
-  color: var(--hw-text-primary);
-  font-feature-settings: "ss01" on, "cv02" on;
+    radial-gradient(circle at 50% 0%, rgba(245, 235, 221, 0.08), transparent 56%),
+    linear-gradient(180deg, #641b2b 0%, #521322 55%, #42101d 100%);
+  color: var(--bg-cream);
+  font-family: var(--font-primary);
 }
 
-/* Brushed dark anodized aluminum chassis plate */
-.hw-faceplate {
+/* Primary Warm Ivory Enamel Control Panel */
+.hw-ivory-panel {
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 28%),
-    linear-gradient(160deg, #252a30 0%, #1d2126 54%, #181b20 100%);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+    linear-gradient(180deg, #fff9ef 0%, #f5ebdd 42%, #ede1cf 100%);
+  color: var(--text-burgundy);
+  border: 1px solid rgba(100, 27, 43, 0.24);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.65),
-    0 14px 34px rgba(0, 0, 0, 0.48);
+    inset 0 1px 0 #fff9ef,
+    inset 0 -2px 0 rgba(100, 27, 43, 0.14),
+    0 16px 36px rgba(42, 8, 18, 0.42);
 }
 
-/* Gunmetal secondary equipment housing */
-.hw-gunmetal {
-  background: linear-gradient(180deg, #1d2126 0%, #16191d 100%);
-  border: 1px solid rgba(255, 255, 255, 0.075);
+/* Enamel Header / Strip Accent inside Ivory Panel */
+.hw-ivory-strip {
+  background: linear-gradient(180deg, #fff9ef 0%, #ede1cf 100%);
+  border-color: rgba(100, 27, 43, 0.16);
+}
+
+/* Matte Deep Burgundy Lacquered Hardware Panel */
+.hw-burgundy-panel {
+  background: linear-gradient(180deg, #7a293a 0%, #641b2b 46%, #42101d 100%);
+  color: var(--bg-cream);
+  border: 1px solid rgba(245, 235, 221, 0.18);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.55),
-    0 8px 22px rgba(0, 0, 0, 0.36);
+    inset 0 1px 0 rgba(255, 249, 239, 0.14),
+    inset 0 -2px 0 rgba(42, 8, 18, 0.72),
+    0 14px 32px rgba(42, 8, 18, 0.48);
 }
 
-/* Recessed OLED / VFD display well */
-.hw-well {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.018) 0%, transparent 18%),
-    #0a0c0e;
-  border: 1px solid #2b3139;
+/* Matte Burgundy Strip / Navbar Bar */
+.hw-burgundy-bar {
+  background: linear-gradient(180deg, #561524 0%, #42101d 100%);
+  color: var(--bg-cream);
+  border-color: rgba(245, 235, 221, 0.2);
+}
+
+/* Recessed Matte Burgundy Well (OLED Display, Meter Pit, Inset Bay) */
+.hw-burgundy-well {
+  background: linear-gradient(180deg, #2e0913 0%, #42101d 100%);
+  color: var(--bg-cream);
+  border: 1px solid rgba(122, 41, 58, 0.8);
   box-shadow:
-    inset 0 2px 7px rgba(0, 0, 0, 0.85),
-    inset 0 0 0 1px rgba(0, 0, 0, 0.5),
-    0 1px 0 rgba(255, 255, 255, 0.045);
+    inset 0 3px 8px rgba(30, 5, 11, 0.85),
+    inset 0 0 0 1px rgba(42, 8, 18, 0.7),
+    0 1px 0 rgba(255, 249, 239, 0.16);
 }
 
-/* Fine brushed rack strip */
-.hw-brushed-strip {
-  background:
-    repeating-linear-gradient(
-      0deg,
-      rgba(255, 255, 255, 0.012) 0px,
-      rgba(255, 255, 255, 0.012) 1px,
-      rgba(0, 0, 0, 0.04) 1px,
-      rgba(0, 0, 0, 0.04) 2px
-    ),
-    linear-gradient(180deg, #272c33 0%, #1e2228 100%);
+/* Light Ivory Recessed Well */
+.hw-cream-well {
+  background: linear-gradient(180deg, #ede1cf 0%, #f5ebdd 100%);
+  color: var(--text-burgundy);
+  border: 1px solid rgba(100, 27, 43, 0.22);
+  box-shadow:
+    inset 0 2px 6px rgba(66, 16, 29, 0.14),
+    0 1px 0 #fff9ef;
 }
 
-/* Engraved hardware stencil label */
-.hw-engraved {
+/* Stencil / Engraved Mono Labels */
+.hw-label-ivory {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #7a293a;
+}
+
+.hw-label-cream {
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 500;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #88929e;
-  text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.85);
+  color: #dccbb5;
 }
 
-/* Tactile metallic range fader (used for accessible fallback & modal sliders) */
+/* Tactile Fader Slider in Strict Burgundy x Cream */
 .lounge-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 6px;
+  height: 7px;
   border-radius: 999px;
-  background: linear-gradient(180deg, #090b0d 0%, #14181c 100%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.9);
+  background: linear-gradient(180deg, #2e0913 0%, #42101d 100%);
+  border: 1px solid rgba(245, 235, 221, 0.22);
+  box-shadow: inset 0 1px 3px rgba(30, 5, 11, 0.9);
   outline: none;
 }
 
@@ -115,11 +127,11 @@ body {
   width: 16px;
   height: 22px;
   border-radius: 3px;
-  background: linear-gradient(180deg, #e7c078 0%, #df9e42 48%, #b37825 100%);
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: linear-gradient(180deg, #fff9ef 0%, #f5ebdd 52%, #dccbb5 100%);
+  border: 1px solid #641b2b;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    0 2px 5px rgba(0, 0, 0, 0.7);
+    inset 0 1px 0 #fff9ef,
+    0 2px 6px rgba(42, 8, 18, 0.65);
   cursor: pointer;
 }
 
@@ -127,9 +139,9 @@ body {
   width: 16px;
   height: 22px;
   border-radius: 3px;
-  background: linear-gradient(180deg, #e7c078 0%, #df9e42 48%, #b37825 100%);
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.7);
+  background: linear-gradient(180deg, #fff9ef 0%, #f5ebdd 52%, #dccbb5 100%);
+  border: 1px solid #641b2b;
+  box-shadow: 0 2px 6px rgba(42, 8, 18, 0.65);
   cursor: pointer;
 }
 
@@ -139,16 +151,16 @@ body {
 }
 
 .lounge-scroll::-webkit-scrollbar-track {
-  background: #0d1013;
+  background: #42101d;
 }
 
 .lounge-scroll::-webkit-scrollbar-thumb {
-  background: rgba(155, 164, 175, 0.25);
+  background: rgba(245, 235, 221, 0.3);
   border-radius: 3px;
 }
 
 .lounge-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(223, 158, 66, 0.55);
+  background: rgba(255, 249, 239, 0.55);
 }
 
 @media (prefers-reduced-motion: reduce) {

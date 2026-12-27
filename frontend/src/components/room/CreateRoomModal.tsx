@@ -55,7 +55,7 @@ export function CreateRoomModal({ open, onClose, onCreated }: CreateRoomModalPro
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#060708]/82 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#2E0913]/85 p-4 backdrop-blur-[2px]"
       onClick={onClose}
     >
       <div
@@ -63,16 +63,19 @@ export function CreateRoomModal({ open, onClose, onCreated }: CreateRoomModalPro
         aria-modal="true"
         aria-labelledby="create-room-title"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-[6px] hw-faceplate shadow-[0_28px_70px_rgba(0,0,0,0.8)] overflow-hidden"
+        className="w-full max-w-lg rounded-[8px] hw-ivory-panel shadow-[0_28px_72px_rgba(30,5,11,0.72)] overflow-hidden"
       >
-        {/* Top Rack Faceplate Header */}
-        <div className="flex items-start justify-between border-b border-white/[0.08] hw-brushed-strip px-6 py-4">
+        {/* Burgundy Lacquered Modal Header Strip */}
+        <div className="flex items-start justify-between border-b border-[#641B2B]/20 hw-burgundy-bar px-6 py-4">
           <div>
             <div className="flex items-center gap-2">
-              <LedIndicator tone="amber" size="xs" />
-              <p className="hw-engraved">Session Bay · Room Patch</p>
+              <LedIndicator tone="cream" size="xs" />
+              <p className="hw-label-cream">Session Bay · Room Patch</p>
             </div>
-            <h2 id="create-room-title" className="mt-1 font-display text-2xl font-semibold tracking-[-0.02em] text-[#F2EDE2]">
+            <h2
+              id="create-room-title"
+              className="mt-1 font-display text-2xl font-semibold tracking-[-0.02em] text-[#FFF9EF]"
+            >
               Host a Listening Room
             </h2>
           </div>
@@ -81,9 +84,9 @@ export function CreateRoomModal({ open, onClose, onCreated }: CreateRoomModalPro
           </Button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5 p-6">
+        <form onSubmit={handleSubmit} className="space-y-5 p-6 text-[#641B2B]">
           <div>
-            <label htmlFor="room-title-input" className="hw-engraved block mb-2">
+            <label htmlFor="room-title-input" className="hw-label-ivory block mb-2">
               Room Title
             </label>
             <Input
@@ -97,26 +100,26 @@ export function CreateRoomModal({ open, onClose, onCreated }: CreateRoomModalPro
           </div>
 
           <div className="space-y-2">
-            <span className="hw-engraved block">Broadcast Access Mode</span>
+            <span className="hw-label-ivory block">Broadcast Access Mode</span>
             <TactileSwitch
               checked={visibility === "PUBLIC"}
               onCheckedChange={(isPublic) => setVisibility(isPublic ? "PUBLIC" : "PRIVATE")}
               label={visibility === "PUBLIC" ? "Public Directory Channel" : "Private Invite Channel"}
               onLabel="PUBLIC"
               offLabel="PRIVATE"
-              tone={visibility === "PUBLIC" ? "emerald" : "amber"}
+              tone={visibility === "PUBLIC" ? "cream" : "muted"}
               description={
                 visibility === "PUBLIC"
                   ? "Listed in the open JamSync lounge directory"
                   : "Accessible only by room code or signed invite link"
               }
             />
-            <div className="flex items-center gap-4 pt-0.5 font-mono text-[10px] text-[#88929E]">
+            <div className="flex items-center gap-4 pt-0.5 font-mono text-[10px] text-[#7A293A]">
               <button
                 type="button"
                 onClick={() => setVisibility("PUBLIC")}
                 className={`inline-flex items-center gap-1 cursor-pointer ${
-                  visibility === "PUBLIC" ? "text-[#5CE6A8]" : "hover:text-[#F2EDE2]"
+                  visibility === "PUBLIC" ? "font-semibold text-[#42101D] underline" : "hover:text-[#641B2B]"
                 }`}
               >
                 <Globe className="h-3 w-3" />
@@ -126,7 +129,7 @@ export function CreateRoomModal({ open, onClose, onCreated }: CreateRoomModalPro
                 type="button"
                 onClick={() => setVisibility("PRIVATE")}
                 className={`inline-flex items-center gap-1 cursor-pointer ${
-                  visibility === "PRIVATE" ? "text-[#F0BC6B]" : "hover:text-[#F2EDE2]"
+                  visibility === "PRIVATE" ? "font-semibold text-[#42101D] underline" : "hover:text-[#641B2B]"
                 }`}
               >
                 <Lock className="h-3 w-3" />
@@ -135,8 +138,8 @@ export function CreateRoomModal({ open, onClose, onCreated }: CreateRoomModalPro
             </div>
           </div>
 
-          {/* Listener Capacity Bay with synced Rotary Dial + Range Fader */}
-          <div className="rounded-[5px] hw-gunmetal p-4">
+          {/* Burgundy Hardware Capacity Sub-Bay */}
+          <div className="rounded-[6px] hw-burgundy-panel p-4">
             <div className="flex flex-col sm:flex-row items-center gap-5">
               <RotaryKnob
                 value={maxParticipants}
@@ -146,17 +149,17 @@ export function CreateRoomModal({ open, onClose, onCreated }: CreateRoomModalPro
                 step={2}
                 defaultValue={40}
                 size="md"
-                accent="amber"
+                accent="cream"
                 label="Capacity"
                 readout={`${maxParticipants} MAX`}
               />
 
               <div className="flex-1 w-full space-y-2">
                 <div className="flex items-center justify-between">
-                  <label htmlFor="room-capacity-slider" className="hw-engraved">
+                  <label htmlFor="room-capacity-slider" className="hw-label-cream">
                     Listener Capacity Limit
                   </label>
-                  <span className="font-mono text-xs tabular-nums text-[#F0BC6B]">
+                  <span className="font-mono text-xs tabular-nums text-[#FFF9EF]">
                     {maxParticipants} listeners
                   </span>
                 </div>
@@ -169,7 +172,7 @@ export function CreateRoomModal({ open, onClose, onCreated }: CreateRoomModalPro
                   onChange={(e) => setMaxParticipants(Number(e.target.value))}
                   className="lounge-slider w-full cursor-pointer"
                 />
-                <p className="text-[11px] text-[#88929E]">
+                <p className="text-[11px] text-[#DCCBB5]">
                   Drag the rotary dial or slide the fader to allocate listener seats (2–200).
                 </p>
               </div>
@@ -179,14 +182,14 @@ export function CreateRoomModal({ open, onClose, onCreated }: CreateRoomModalPro
           {error && (
             <div
               role="alert"
-              className="rounded-[4px] border border-[#D95D4B]/55 bg-[#1F100E] px-3.5 py-2.5 text-xs text-[#F5B0A6]"
+              className="rounded-[4px] border-2 border-[#641B2B] bg-[#42101D] px-3.5 py-2.5 text-xs text-[#FFF9EF]"
             >
               {error}
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2.5 border-t border-white/[0.08] pt-4">
-            <Button type="button" variant="outline" onClick={onClose}>
+          <div className="flex items-center justify-end gap-2.5 border-t border-[#641B2B]/15 pt-4">
+            <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
             </Button>
             <Button type="submit" disabled={submitting}>

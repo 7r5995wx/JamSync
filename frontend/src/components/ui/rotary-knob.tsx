@@ -20,7 +20,7 @@ interface RotaryKnobProps {
   label: string;
   readout?: string;
   size?: "sm" | "md" | "lg";
-  accent?: "amber" | "emerald" | "cyan";
+  accent?: "amber" | "emerald" | "cyan" | "cream";
   disabled?: boolean;
   className?: string;
 }
@@ -29,12 +29,6 @@ const SIZE_CONFIG = {
   sm: { box: 68, dial: 44, ticksRadius: 30 },
   md: { box: 88, dial: 56, ticksRadius: 39 },
   lg: { box: 108, dial: 68, ticksRadius: 48 },
-};
-
-const ACCENT_COLORS = {
-  amber: { active: "#DF9E42", glow: "rgba(223,158,66,0.55)", text: "text-[#F0BC6B]" },
-  emerald: { active: "#2ECC87", glow: "rgba(46,204,135,0.55)", text: "text-[#5CE6A8]" },
-  cyan: { active: "#52B6C4", glow: "rgba(82,182,196,0.55)", text: "text-[#7BD3DF]" },
 };
 
 export function RotaryKnob({
@@ -47,7 +41,6 @@ export function RotaryKnob({
   label,
   readout,
   size = "lg",
-  accent = "amber",
   disabled = false,
   className,
 }: RotaryKnobProps) {
@@ -55,7 +48,6 @@ export function RotaryKnob({
   const ratio = knobValueToRatio(value, min, max);
   const angle = knobValueToAngle(value, min, max);
   const cfg = SIZE_CONFIG[size];
-  const palette = ACCENT_COLORS[accent];
   const tickCount = 21;
 
   const commitValue = (next: number) => {
@@ -136,7 +128,7 @@ export function RotaryKnob({
 
   return (
     <div className={cn("inline-flex flex-col items-center gap-1.5 select-none", className)}>
-      <span className="hw-engraved">{label}</span>
+      <span className="hw-label-cream">{label}</span>
 
       <div
         role="slider"
@@ -161,11 +153,11 @@ export function RotaryKnob({
         style={{ width: cfg.box, height: cfg.box }}
         className={cn(
           "relative flex items-center justify-center rounded-full touch-none cursor-grab active:cursor-grabbing",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DF9E42] focus-visible:ring-offset-2 focus-visible:ring-offset-[#15181B]",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFF9EF] focus-visible:ring-offset-2 focus-visible:ring-offset-[#42101D]",
           disabled && "opacity-45 cursor-not-allowed"
         )}
       >
-        {/* Radial illuminated tick ring */}
+        {/* Strict Dual-Tone Radial Tick Scale */}
         <svg
           width={cfg.box}
           height={cfg.box}
@@ -193,7 +185,7 @@ export function RotaryKnob({
                 y1={y1}
                 x2={x2}
                 y2={y2}
-                stroke={isLit ? palette.active : "rgba(255,255,255,0.18)"}
+                stroke={isLit ? "#FFF9EF" : "rgba(220,203,181,0.34)"}
                 strokeWidth={index % 5 === 0 ? 1.8 : 1.15}
                 strokeLinecap="round"
               />
@@ -201,24 +193,24 @@ export function RotaryKnob({
           })}
         </svg>
 
-        {/* Knurled bezel + machined aluminum rotary cap */}
+        {/* Deep Burgundy Machined Rotary Body with Warm Cream Indicator */}
         <div
           style={{ width: cfg.dial, height: cfg.dial }}
-          className="relative flex items-center justify-center rounded-full border border-black/85 bg-[#090B0D] p-[3px] shadow-[0_6px_14px_rgba(0,0,0,0.75),inset_0_1px_2px_rgba(255,255,255,0.12)]"
+          className="relative flex items-center justify-center rounded-full border border-[#2E0913] bg-[#2E0913] p-[3px] shadow-[0_6px_14px_rgba(30,5,11,0.85),inset_0_1px_2px_rgba(245,235,221,0.2)]"
         >
           <div
             style={{ transform: `rotate(${angle}deg)` }}
             className={cn(
-              "relative h-full w-full rounded-full border border-white/15 transition-transform duration-75",
-              "bg-[conic-gradient(from_180deg_at_50%_50%,#323841_0deg,#1A1D22_85deg,#3C434E_175deg,#191C21_265deg,#323841_360deg)]",
-              "shadow-[inset_0_2px_3px_rgba(255,255,255,0.22),inset_0_-3px_6px_rgba(0,0,0,0.8)]"
+              "relative h-full w-full rounded-full border border-[#F5EBDD]/28 transition-transform duration-75",
+              "bg-[conic-gradient(from_180deg_at_50%_50%,#7A293A_0deg,#42101D_90deg,#8C3245_180deg,#42101D_270deg,#7A293A_360deg)]",
+              "shadow-[inset_0_2px_3px_rgba(255,249,239,0.24),inset_0_-3px_6px_rgba(30,5,11,0.8)]"
             )}
           >
-            {/* Engraved pointer notch */}
+            {/* Cream Pointer Indicator */}
             <span
               style={{
-                backgroundColor: disabled ? "#5A626D" : palette.active,
-                boxShadow: disabled ? "none" : `0 0 6px ${palette.glow}`,
+                backgroundColor: disabled ? "#DCCBB5" : "#FFF9EF",
+                boxShadow: disabled ? "none" : "0 0 6px rgba(255,249,239,0.8)",
               }}
               className="absolute left-1/2 top-[4px] h-[28%] w-[2.5px] -translate-x-1/2 rounded-full"
             />
@@ -226,9 +218,9 @@ export function RotaryKnob({
         </div>
       </div>
 
-      {/* Recessed digital dB / % window */}
-      <div className="hw-well rounded-[3px] px-2 py-0.5 font-mono text-[10px] tabular-nums tracking-[0.06em]">
-        <span className={disabled ? "text-[#6E7783]" : palette.text}>{displayText}</span>
+      {/* Recessed Burgundy Digital Readout Well */}
+      <div className="hw-burgundy-well rounded-[3px] px-2.5 py-0.5 font-mono text-[10px] tabular-nums tracking-[0.06em]">
+        <span className={disabled ? "text-[#DCCBB5]/60" : "text-[#FFF9EF]"}>{displayText}</span>
       </div>
     </div>
   );

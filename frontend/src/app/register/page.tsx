@@ -122,22 +122,22 @@ export default function RegisterPage() {
     password.length >= PASSWORD_MIN_LENGTH && password.length <= PASSWORD_MAX_LENGTH;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#101214] text-[#F2EDE2]">
+    <div className="min-h-screen flex flex-col bg-[#641B2B] text-[#F5EBDD]">
       <Navbar />
 
       <main className="mx-auto flex w-full max-w-md flex-1 items-center px-4 py-12">
-        <Card surface="faceplate" className="w-full overflow-hidden">
-          <div className="flex items-center justify-between border-b border-white/[0.08] hw-brushed-strip px-6 py-3">
+        <Card surface="ivory" className="w-full overflow-hidden">
+          <div className="flex items-center justify-between border-b border-[#641B2B]/20 hw-burgundy-bar px-6 py-3">
             <div className="flex items-center gap-2">
-              <LedIndicator tone="emerald" size="xs" />
-              <span className="hw-engraved">Operator Registration · New Bay</span>
+              <LedIndicator tone="cream" size="xs" />
+              <span className="hw-label-cream">Operator Registration · New Bay</span>
             </div>
-            <span className="font-mono text-[10px] text-[#88929E]">REG-01</span>
+            <span className="font-mono text-[10px] text-[#DCCBB5]">REG-01</span>
           </div>
 
           <CardHeader className="border-b-0 pb-2">
-            <CardTitle className="text-3xl">Create Account</CardTitle>
-            <CardDescription>
+            <CardTitle className="text-3xl text-[#641B2B]">Create Account</CardTitle>
+            <CardDescription className="text-[#7A293A]">
               Register a persistent handle to host stereo listening sessions and manage moderators.
             </CardDescription>
           </CardHeader>
@@ -145,7 +145,7 @@ export default function RegisterPage() {
           <CardContent className="pt-2">
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
               <div>
-                <label htmlFor="register-username" className="hw-engraved block mb-1.5">
+                <label htmlFor="register-username" className="hw-label-ivory block mb-1.5">
                   Username
                 </label>
                 <Input
@@ -160,28 +160,25 @@ export default function RegisterPage() {
                   onBlur={handleUsernameBlur}
                 />
                 {fieldErrors.username ? (
-                  <p className="mt-1.5 text-xs text-[#F18D7E]" role="alert">
+                  <p className="mt-1.5 text-xs font-medium text-[#42101D] underline" role="alert">
                     {fieldErrors.username}
                   </p>
                 ) : (
-                  <div className="mt-2 grid grid-cols-3 gap-1.5 rounded-[4px] hw-well px-2.5 py-2 font-mono text-[10px]">
-                    <span className="flex items-center gap-1.5 text-[#9BA4AF]">
-                      <LedIndicator
-                        tone={usernameLengthOk ? "emerald" : "off"}
-                        size="xs"
-                      />
+                  <div className="mt-2 grid grid-cols-3 gap-1.5 rounded-[4px] hw-burgundy-well px-2.5 py-2 font-mono text-[10px]">
+                    <span className="flex items-center gap-1.5 text-[#F5EBDD]">
+                      <LedIndicator tone={usernameLengthOk ? "cream" : "off"} size="xs" />
                       <span>3–50 chars</span>
                     </span>
-                    <span className="flex items-center gap-1.5 text-[#9BA4AF]">
+                    <span className="flex items-center gap-1.5 text-[#F5EBDD]">
                       <LedIndicator
-                        tone={username.length > 0 && usernameNoSpaces ? "emerald" : "off"}
+                        tone={username.length > 0 && usernameNoSpaces ? "cream" : "off"}
                         size="xs"
                       />
                       <span>No spaces</span>
                     </span>
-                    <span className="flex items-center gap-1.5 text-[#9BA4AF]">
+                    <span className="flex items-center gap-1.5 text-[#F5EBDD]">
                       <LedIndicator
-                        tone={username.length > 0 && usernameCharsetOk ? "emerald" : "off"}
+                        tone={username.length > 0 && usernameCharsetOk ? "cream" : "off"}
                         size="xs"
                       />
                       <span>A-Z 0-9 _.-</span>
@@ -191,7 +188,7 @@ export default function RegisterPage() {
               </div>
 
               <div>
-                <label htmlFor="register-email" className="hw-engraved block mb-1.5">
+                <label htmlFor="register-email" className="hw-label-ivory block mb-1.5">
                   Email
                 </label>
                 <Input
@@ -206,14 +203,14 @@ export default function RegisterPage() {
                   onBlur={handleEmailBlur}
                 />
                 {fieldErrors.email && (
-                  <p className="mt-1.5 text-xs text-[#F18D7E]" role="alert">
+                  <p className="mt-1.5 text-xs font-medium text-[#42101D] underline" role="alert">
                     {fieldErrors.email}
                   </p>
                 )}
               </div>
 
               <div>
-                <label htmlFor="register-password" className="hw-engraved block mb-1.5">
+                <label htmlFor="register-password" className="hw-label-ivory block mb-1.5">
                   Password
                 </label>
                 <Input
@@ -228,12 +225,12 @@ export default function RegisterPage() {
                   onBlur={handlePasswordBlur}
                 />
                 {fieldErrors.password ? (
-                  <p className="mt-1.5 text-xs text-[#F18D7E]" role="alert">
+                  <p className="mt-1.5 text-xs font-medium text-[#42101D] underline" role="alert">
                     {fieldErrors.password}
                   </p>
                 ) : (
-                  <div className="mt-2 flex items-center gap-2 rounded-[4px] hw-well px-2.5 py-2 font-mono text-[10px] text-[#9BA4AF]">
-                    <LedIndicator tone={passwordLengthOk ? "emerald" : "off"} size="xs" />
+                  <div className="mt-2 flex items-center gap-2 rounded-[4px] hw-burgundy-well px-2.5 py-2 font-mono text-[10px] text-[#F5EBDD]">
+                    <LedIndicator tone={passwordLengthOk ? "cream" : "off"} size="xs" />
                     <span>Minimum {PASSWORD_MIN_LENGTH} characters required</span>
                   </div>
                 )}
@@ -242,21 +239,21 @@ export default function RegisterPage() {
               {error && (
                 <div
                   role="alert"
-                  className="rounded-[4px] border border-[#D95D4B]/55 bg-[#1F100E] px-3.5 py-2.5 text-xs text-[#F5B0A6]"
+                  className="rounded-[4px] border-2 border-[#641B2B] bg-[#42101D] px-3.5 py-2.5 text-xs text-[#FFF9EF]"
                 >
                   {error}
                 </div>
               )}
 
-              <Button type="submit" disabled={submitting} className="w-full" size="lg">
+              <Button type="submit" variant="secondary" disabled={submitting} className="w-full" size="lg">
                 <UserPlus className="h-4 w-4" />
                 {submitting ? "Commissioning Account..." : "Create Account"}
               </Button>
             </form>
 
-            <div className="mt-5 border-t border-white/[0.08] pt-4 text-center text-xs text-[#9BA4AF]">
+            <div className="mt-5 border-t border-[#641B2B]/15 pt-4 text-center text-xs text-[#7A293A]">
               Already registered?{" "}
-              <Link href="/login" className="font-medium text-[#F0BC6B] hover:underline">
+              <Link href="/login" className="font-semibold text-[#641B2B] underline">
                 Sign In
               </Link>
             </div>

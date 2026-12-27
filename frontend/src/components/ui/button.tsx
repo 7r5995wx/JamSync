@@ -4,66 +4,70 @@ import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
   [
-    "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[4px]",
-    "text-sm font-medium tracking-[-0.01em] select-none cursor-pointer",
+    "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[5px]",
+    "text-sm font-semibold tracking-[-0.01em] select-none cursor-pointer",
     "transition-[transform,box-shadow,filter,background-color,border-color] duration-150",
     "active:translate-y-[1px] disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none",
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DF9E42] focus-visible:ring-offset-2 focus-visible:ring-offset-[#101214]",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFF9EF] focus-visible:ring-offset-2 focus-visible:ring-offset-[#641B2B]",
   ].join(" "),
   {
     variants: {
       variant: {
+        /* Primary Ivory Keycap with Burgundy Text */
         default: [
-          "bg-gradient-to-b from-[#F0BC6B] via-[#DF9E42] to-[#BD7E27] text-[#111315] font-semibold",
-          "border border-[#F5CC86]/55",
-          "shadow-[inset_0_1px_0_rgba(255,255,255,0.45),inset_0_-2px_0_rgba(92,54,8,0.45),0_4px_12px_rgba(0,0,0,0.5)]",
-          "hover:brightness-105 active:shadow-[inset_0_2px_4px_rgba(68,38,4,0.55)]",
+          "bg-gradient-to-b from-[#FFF9EF] via-[#F5EBDD] to-[#EDE1CF] text-[#641B2B]",
+          "border border-[#641B2B]/45",
+          "shadow-[inset_0_1px_0_#FFF9EF,inset_0_-2px_0_#DCCBB5,0_4px_12px_rgba(42,8,18,0.34)]",
+          "hover:from-[#FFF9EF] hover:to-[#F5EBDD] active:shadow-[inset_0_2px_4px_rgba(66,16,29,0.28)]",
         ].join(" "),
         paper: [
-          "bg-gradient-to-b from-[#F5F1E8] via-[#E5DEC9] to-[#CFC7B2] text-[#121417] font-semibold",
-          "border border-[#FFFFFF]/65",
-          "shadow-[inset_0_1px_0_rgba(255,255,255,0.7),inset_0_-2px_0_rgba(0,0,0,0.22),0_4px_10px_rgba(0,0,0,0.4)]",
-          "hover:brightness-105 active:shadow-[inset_0_2px_4px_rgba(0,0,0,0.35)]",
+          "bg-gradient-to-b from-[#FFF9EF] via-[#F5EBDD] to-[#EDE1CF] text-[#42101D]",
+          "border border-[#641B2B]/45",
+          "shadow-[inset_0_1px_0_#FFF9EF,inset_0_-2px_0_#DCCBB5,0_4px_12px_rgba(42,8,18,0.34)]",
+          "hover:from-[#FFF9EF] hover:to-[#F5EBDD] active:shadow-[inset_0_2px_4px_rgba(66,16,29,0.28)]",
+        ].join(" "),
+        /* Secondary Matte Burgundy Keycap with Ivory Text */
+        secondary: [
+          "bg-gradient-to-b from-[#7A293A] via-[#641B2B] to-[#42101D] text-[#F5EBDD]",
+          "border border-[#F5EBDD]/28",
+          "shadow-[inset_0_1px_0_rgba(255,249,239,0.24),inset_0_-2px_0_rgba(42,8,18,0.75),0_4px_12px_rgba(42,8,18,0.36)]",
+          "hover:from-[#853042] hover:to-[#521322] active:shadow-[inset_0_2px_5px_rgba(32,5,12,0.85)]",
         ].join(" "),
         ink: [
-          "bg-gradient-to-b from-[#252A30] to-[#171A1E] text-[#F2EDE2]",
-          "border border-white/14",
-          "shadow-[inset_0_1px_0_rgba(255,255,255,0.09),inset_0_-2px_0_rgba(0,0,0,0.7),0_3px_8px_rgba(0,0,0,0.45)]",
-          "hover:border-[#DF9E42]/45 hover:from-[#2C3239] active:shadow-[inset_0_2px_5px_rgba(0,0,0,0.8)]",
-        ].join(" "),
-        secondary: [
-          "bg-gradient-to-b from-[#2D333B] to-[#1E2228] text-[#F2EDE2]",
-          "border border-white/14",
-          "shadow-[inset_0_1px_0_rgba(255,255,255,0.11),inset_0_-2px_0_rgba(0,0,0,0.7),0_3px_8px_rgba(0,0,0,0.42)]",
-          "hover:border-white/25 hover:from-[#343B44] active:shadow-[inset_0_2px_5px_rgba(0,0,0,0.8)]",
+          "bg-gradient-to-b from-[#641B2B] to-[#42101D] text-[#F5EBDD]",
+          "border border-[#F5EBDD]/28",
+          "shadow-[inset_0_1px_0_rgba(255,249,239,0.18),inset_0_-2px_0_rgba(30,5,11,0.85),0_4px_12px_rgba(42,8,18,0.38)]",
+          "hover:border-[#FFF9EF]/50 active:shadow-[inset_0_2px_5px_rgba(30,5,11,0.9)]",
         ].join(" "),
         outline: [
-          "bg-gradient-to-b from-[#1A1E23] to-[#13161A] text-[#D7D2C6]",
-          "border border-white/15",
-          "shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_2px_6px_rgba(0,0,0,0.38)]",
-          "hover:border-[#DF9E42]/50 hover:text-[#F2EDE2] active:shadow-[inset_0_2px_4px_rgba(0,0,0,0.75)]",
+          "bg-[#42101D]/90 text-[#F5EBDD]",
+          "border border-[#F5EBDD]/35",
+          "shadow-[inset_0_1px_0_rgba(255,249,239,0.12),0_2px_8px_rgba(42,8,18,0.28)]",
+          "hover:bg-[#641B2B] hover:border-[#FFF9EF]/65 active:shadow-[inset_0_2px_4px_rgba(30,5,11,0.8)]",
         ].join(" "),
         ghost: [
-          "bg-transparent text-[#9BA4AF] border border-transparent",
-          "hover:bg-white/[0.06] hover:text-[#F2EDE2] active:bg-black/30",
+          "bg-transparent text-[#F5EBDD] border border-transparent",
+          "hover:bg-[#7A293A]/55 hover:text-[#FFF9EF] active:bg-[#42101D]",
         ].join(" "),
+        /* Destructive / Stop Control: Deep Recessed Crimson Matte Key */
         destructive: [
-          "bg-gradient-to-b from-[#E47261] via-[#D95D4B] to-[#AD4031] text-[#FFF8F6] font-semibold",
-          "border border-[#F19A8D]/45",
-          "shadow-[inset_0_1px_0_rgba(255,255,255,0.32),inset_0_-2px_0_rgba(78,18,12,0.5),0_4px_12px_rgba(0,0,0,0.48)]",
-          "hover:brightness-105 active:shadow-[inset_0_2px_4px_rgba(70,15,10,0.65)]",
+          "bg-gradient-to-b from-[#42101D] to-[#2E0913] text-[#FFF9EF]",
+          "border-2 border-[#F5EBDD]/55",
+          "shadow-[inset_0_1px_0_rgba(255,249,239,0.18),0_4px_14px_rgba(42,8,18,0.5)]",
+          "hover:bg-[#641B2B] active:shadow-[inset_0_2px_6px_rgba(20,3,8,0.9)]",
         ].join(" "),
+        /* High-contrast Primary Action on Ivory Console Panels */
         emerald: [
-          "bg-gradient-to-b from-[#45E09B] via-[#2ECC87] to-[#209E66] text-[#0B1711] font-semibold",
-          "border border-[#7BF0BA]/45",
-          "shadow-[inset_0_1px_0_rgba(255,255,255,0.4),inset_0_-2px_0_rgba(12,68,40,0.45),0_4px_12px_rgba(0,0,0,0.45)]",
-          "hover:brightness-105 active:shadow-[inset_0_2px_4px_rgba(12,68,40,0.6)]",
+          "bg-gradient-to-b from-[#7A293A] via-[#641B2B] to-[#42101D] text-[#FFF9EF]",
+          "border border-[#42101D]",
+          "shadow-[inset_0_1px_0_rgba(255,249,239,0.25),inset_0_-2px_0_#2E0913,0_4px_12px_rgba(42,8,18,0.38)]",
+          "hover:from-[#853042] hover:to-[#521322] active:shadow-[inset_0_2px_5px_rgba(30,5,11,0.88)]",
         ].join(" "),
       },
       size: {
         default: "h-10 px-4 py-2",
-        sm: "h-8 rounded-[3px] px-3 text-xs",
-        lg: "h-11 rounded-[4px] px-6 text-sm",
+        sm: "h-8 rounded-[4px] px-3 text-xs",
+        lg: "h-11 rounded-[5px] px-6 text-sm",
         icon: "h-9 w-9",
       },
     },

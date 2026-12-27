@@ -28,7 +28,6 @@ function computeRmsNormalized(buffer: Uint8Array<ArrayBuffer>): number {
   }
   const rms = Math.sqrt(sumSq / Math.max(1, buffer.length));
   if (rms <= 0.002) return 0;
-  // Logarithmic meter scaling (-54 dBFS -> 0 dBFS) for realistic musical VU response
   const db = 20 * Math.log10(rms);
   return Math.min(1, Math.max(0, (db + 54) / 54));
 }
@@ -164,14 +163,15 @@ export function AudioVisualizer({
         const x = i * (barWidth + gap);
         const y = height - barH - 2;
 
+        /* Strictly Cream against Burgundy spectrum rendering */
         if (!isSignalActive) {
-          ctx.fillStyle = "rgba(155, 164, 175, 0.14)";
-        } else if (norm > 0.78) {
-          ctx.fillStyle = "#DF9E42";
-        } else if (norm > 0.35) {
-          ctx.fillStyle = "#2ECC87";
+          ctx.fillStyle = "rgba(122, 41, 58, 0.55)";
+        } else if (norm > 0.75) {
+          ctx.fillStyle = "#FFF9EF";
+        } else if (norm > 0.32) {
+          ctx.fillStyle = "#F5EBDD";
         } else {
-          ctx.fillStyle = "rgba(82, 182, 196, 0.72)";
+          ctx.fillStyle = "rgba(220, 203, 181, 0.65)";
         }
         ctx.fillRect(x, y, Math.max(2, barWidth), barH);
       }
@@ -198,23 +198,23 @@ export function AudioVisualizer({
   const hasAudioSignal = active && Boolean(mediaStream && mediaStream.getAudioTracks().length > 0);
 
   return (
-    <div className="rounded-[5px] hw-well p-3.5 sm:p-4 space-y-3">
-      {/* Top OLED Telemetry Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-2">
+    <div className="rounded-[6px] hw-burgundy-well p-3.5 sm:p-4 space-y-3">
+      {/* Top Meter Well Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F5EBDD]/15 pb-2">
         <div className="flex items-center gap-2">
-          <LedIndicator tone={hasAudioSignal ? "emerald" : "off"} size="xs" pulse={hasAudioSignal} />
-          <span className="hw-engraved">{label}</span>
+          <LedIndicator tone={hasAudioSignal ? "cream" : "off"} size="xs" pulse={hasAudioSignal} />
+          <span className="hw-label-cream">{label}</span>
         </div>
         <span
           className={`font-mono text-[10px] uppercase tracking-[0.11em] ${
-            hasAudioSignal ? "text-[#5CE6A8]" : "text-[#7A8490]"
+            hasAudioSignal ? "font-semibold text-[#FFF9EF]" : "text-[#DCCBB5]/75"
           }`}
         >
           {hasAudioSignal ? "Live Audio Signal" : "Standby · Zero Signal"}
         </span>
       </div>
 
-      {/* Stereo Segmented L/R VU Bars */}
+      {/* Stereo Segmented L/R Cream-on-Burgundy VU Bars */}
       <div className="space-y-1.5">
         <ChannelVuRow channel="L" level={vu.left} peak={vu.leftPeak} active={hasAudioSignal} />
         <ChannelVuRow channel="R" level={vu.right} peak={vu.rightPeak} active={hasAudioSignal} />
@@ -229,7 +229,7 @@ export function AudioVisualizer({
           aria-label="Real-time audio frequency spectrum"
           className="h-11 w-full block"
         />
-        <div className="mt-1 flex justify-between font-mono text-[9px] uppercase tracking-[0.1em] text-[#66707C]">
+        <div className="mt-1 flex justify-between font-mono text-[9px] uppercase tracking-[0.1em] text-[#DCCBB5]/70">
           <span>-54 dB</span>
           <span>-24 dB</span>
           <span>-12 dB</span>
@@ -253,26 +253,28 @@ function ChannelVuRow({
   active: boolean;
 }) {
   const litSegments = active ? Math.round(level * VU_SEGMENTS) : 0;
-  const peakIndex = active && peak > 0.04 ? Math.min(VU_SEGMENTS - 1, Math.floor(peak * VU_SEGMENTS)) : -1;
+  const peakIndex =
+    active && peak > 0.04 ? Math.min(VU_SEGMENTS - 1, Math.floor(peak * VU_SEGMENTS)) : -1;
 
   return (
     <div className="flex items-center gap-2.5">
-      <span className="w-3 font-mono text-[10px] font-semibold text-[#8A94A0]">{channel}</span>
+      <span className="w-3 font-mono text-[10px] font-semibold text-[#DCCBB5]">{channel}</span>
       <div
         className="grid flex-1 gap-[3px]"
         style={{ gridTemplateColumns: `repeat(${VU_SEGMENTS}, minmax(0, 1fr))` }}
         aria-label={`${channel} channel meter`}
       >
         {Array.from({ length: VU_SEGMENTS }).map((_, index) => {
-          const isLit = index < litSegments || index === peakIndex;
-          let colorClass = "bg-[#191D22]";
+          const isPeak = index === peakIndex;
+          const isLit = index < litSegments || isPeak;
+          let colorClass = "bg-[#641B2B]/60 border border-[#7A293A]/45";
           if (isLit) {
-            if (index >= VU_SEGMENTS - 3) {
-              colorClass = "bg-[#D95D4B] shadow-[0_0_6px_rgba(217,93,75,0.65)]";
-            } else if (index >= VU_SEGMENTS - 7) {
-              colorClass = "bg-[#DF9E42] shadow-[0_0_6px_rgba(223,158,66,0.55)]";
+            if (isPeak || index >= VU_SEGMENTS - 4) {
+              colorClass =
+                "bg-[#FFF9EF] border border-[#FFF9EF] shadow-[0_0_8px_rgba(255,249,239,0.85)]";
             } else {
-              colorClass = "bg-[#2ECC87] shadow-[0_0_5px_rgba(46,204,135,0.45)]";
+              colorClass =
+                "bg-[#F5EBDD] border border-[#EDE1CF] shadow-[0_0_4px_rgba(245,235,221,0.45)]";
             }
           }
           return (

@@ -91,15 +91,15 @@ export function VibeFeed({ events, wsConnected, onSendVibe }: VibeFeedProps) {
   };
 
   return (
-    <Card surface="faceplate" className="flex flex-col overflow-hidden">
-      <CardHeader className="hw-brushed-strip py-4">
+    <Card surface="ivory" className="flex flex-col overflow-hidden">
+      <CardHeader className="hw-burgundy-bar py-4 text-[#FFF9EF] border-b border-[#641B2B]/20">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
-              <LedIndicator tone={wsConnected ? "cyan" : "off"} size="xs" />
-              <span className="hw-engraved">Room Telemetry & Listener Cue Log</span>
+              <LedIndicator tone={wsConnected ? "cream" : "off"} size="xs" />
+              <span className="hw-label-cream">Room Telemetry & Listener Cue Log</span>
             </div>
-            <CardTitle className="text-xl pt-1">Vibe Feed</CardTitle>
+            <CardTitle className="text-xl text-[#FFF9EF] pt-1">Vibe Feed</CardTitle>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
@@ -109,9 +109,9 @@ export function VibeFeed({ events, wsConnected, onSendVibe }: VibeFeedProps) {
                 type="button"
                 disabled={!wsConnected}
                 onClick={() => onSendVibe(value, true)}
-                className="inline-flex h-7 items-center gap-1 rounded-[3px] border border-white/12 bg-[#16191D] px-2.5 font-mono text-[10px] uppercase tracking-[0.07em] text-[#D7D2C6] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition hover:border-[#DF9E42]/55 hover:text-[#F0BC6B] active:translate-y-[1px] disabled:opacity-40 cursor-pointer"
+                className="inline-flex h-7 items-center gap-1 rounded-[3px] border border-[#F5EBDD]/30 bg-[#42101D] px-2.5 font-mono text-[10px] uppercase tracking-[0.07em] text-[#F5EBDD] shadow-[inset_0_1px_0_rgba(255,249,239,0.12)] transition hover:bg-[#FFF9EF] hover:text-[#641B2B] active:translate-y-[1px] disabled:opacity-40 cursor-pointer"
               >
-                <Icon className="h-3 w-3 text-[#DF9E42]" />
+                <Icon className="h-3 w-3" />
                 <span>{label}</span>
               </button>
             ))}
@@ -120,10 +120,10 @@ export function VibeFeed({ events, wsConnected, onSendVibe }: VibeFeedProps) {
       </CardHeader>
 
       <CardContent className="flex flex-1 flex-col gap-3">
-        <div className="lounge-scroll h-64 overflow-y-auto space-y-2 rounded-[4px] hw-well p-3">
+        <div className="lounge-scroll h-64 overflow-y-auto space-y-2 rounded-[5px] hw-burgundy-well p-3">
           {events.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-[#88929E]">
-              <MessageSquare className="h-4 w-4 text-[#DF9E42]" />
+            <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-[#DCCBB5]">
+              <MessageSquare className="h-4 w-4 text-[#FFF9EF]" />
               <p>Session cue log ready — send a cue or chat message below.</p>
             </div>
           ) : (
@@ -133,16 +133,16 @@ export function VibeFeed({ events, wsConnected, onSendVibe }: VibeFeedProps) {
                 return (
                   <div
                     key={`${evt.timestamp}-${idx}`}
-                    className="flex items-center justify-between gap-2 rounded-[3px] border border-[#DF9E42]/28 bg-[#19150E] px-3 py-1.5 text-xs"
+                    className="flex items-center justify-between gap-2 rounded-[3px] border border-[#F5EBDD]/28 bg-[#641B2B] px-3 py-1.5 text-xs"
                   >
-                    <span className="truncate text-[#F2EDE2]">
-                      <strong className="font-medium text-[#F0BC6B]">{evt.actorName}</strong>{" "}
+                    <span className="truncate text-[#F5EBDD]">
+                      <strong className="font-semibold text-[#FFF9EF]">{evt.actorName}</strong>{" "}
                       triggered cue{" "}
-                      <span className="inline-flex items-center gap-1 rounded-[2px] border border-[#DF9E42]/45 bg-[#241B0E] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[#F0BC6B]">
+                      <span className="inline-flex items-center gap-1 rounded-[2px] border border-[#FFF9EF]/50 bg-[#FFF9EF] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#641B2B]">
                         {parsed.text}
                       </span>
                     </span>
-                    <span className="shrink-0 font-mono text-[10px] text-[#7D8692]">
+                    <span className="shrink-0 font-mono text-[10px] text-[#DCCBB5]">
                       {formatRelativeTime(evt.timestamp)}
                     </span>
                   </div>
@@ -152,14 +152,14 @@ export function VibeFeed({ events, wsConnected, onSendVibe }: VibeFeedProps) {
                 return (
                   <div
                     key={`${evt.timestamp}-${idx}`}
-                    className="flex items-center justify-between gap-2 px-1 py-0.5 font-mono text-[11px] text-[#8D96A3]"
+                    className="flex items-center justify-between gap-2 px-1 py-0.5 font-mono text-[11px] text-[#DCCBB5]"
                   >
                     <span className="flex items-center gap-1.5 truncate">
-                      <Radio className="h-3 w-3 shrink-0 text-[#52B6C4]" />
-                      <strong className="font-medium text-[#F2EDE2]">{evt.actorName}</strong>{" "}
+                      <Radio className="h-3 w-3 shrink-0 text-[#FFF9EF]" />
+                      <strong className="font-medium text-[#FFF9EF]">{evt.actorName}</strong>{" "}
                       {parsed.text}
                     </span>
-                    <span className="shrink-0 text-[10px] text-[#6B7480]">
+                    <span className="shrink-0 text-[10px] text-[#DCCBB5]/70">
                       {formatRelativeTime(evt.timestamp)}
                     </span>
                   </div>
@@ -168,15 +168,15 @@ export function VibeFeed({ events, wsConnected, onSendVibe }: VibeFeedProps) {
               return (
                 <div
                   key={`${evt.timestamp}-${idx}`}
-                  className="rounded-[4px] border border-white/[0.08] bg-[#16191D] px-3 py-2 text-xs"
+                  className="rounded-[4px] border border-[#F5EBDD]/20 bg-[#641B2B]/80 px-3 py-2 text-xs"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[#F0BC6B]">{evt.actorName}</span>
-                    <span className="font-mono text-[10px] text-[#7D8692]">
+                    <span className="font-semibold text-[#FFF9EF]">{evt.actorName}</span>
+                    <span className="font-mono text-[10px] text-[#DCCBB5]">
                       {formatRelativeTime(evt.timestamp)}
                     </span>
                   </div>
-                  <p className="mt-1 text-[#F2EDE2] leading-relaxed break-words">{parsed.text}</p>
+                  <p className="mt-1 text-[#F5EBDD] leading-relaxed break-words">{parsed.text}</p>
                 </div>
               );
             })
@@ -194,7 +194,7 @@ export function VibeFeed({ events, wsConnected, onSendVibe }: VibeFeedProps) {
             value={message}
             onChange={(e) => setMessage(e.target.value)}
           />
-          <Button type="submit" disabled={!wsConnected || !message.trim()} size="default">
+          <Button type="submit" variant="secondary" disabled={!wsConnected || !message.trim()} size="default">
             <Send className="h-4 w-4" />
             Send
           </Button>
